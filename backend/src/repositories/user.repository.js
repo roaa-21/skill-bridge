@@ -33,8 +33,34 @@ async function create(userData) {
     return user;
 }
 
+async function updateById(id, data) {
+    const user = await findById(id);
+
+    if (!user) return null;
+
+    const fields = [
+        "name",
+        "organization",
+        "major",
+        "bio",
+        "portfolio",
+        "description",
+        "city",
+        "website"
+    ];
+
+    for (const field of fields) {
+        if (Object.hasOwn(data, field)) {
+            user[field] = data[field];
+        }
+    }
+
+    return user;
+}
+
 module.exports = {
     findByEmail,
     findById,
-    create
+    create,
+    updateById
 };
