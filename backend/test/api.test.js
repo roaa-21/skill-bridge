@@ -11,9 +11,9 @@ delete process.env.CORS_ORIGIN;
 delete process.env.RESEND_API_KEY;
 delete process.env.EMAIL_FROM;
 
-const app = require("../src/app");
-const userRepository = require("../src/repositories/user.repository");
-const eventRepository = require("../src/repositories/application-event.repository");
+const repos = require("../src/repositories").memoryRepositories();
+const app = require("../src/app")(repos);
+const { userRepository, eventRepository } = repos;
 const bootstrapAdmin = require("../src/services/admin-bootstrap.service");
 
 test("All 30 Skill Bridge contract endpoints + validation and ownership", async t => {

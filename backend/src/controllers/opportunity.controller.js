@@ -58,7 +58,10 @@ function createOpportunityController(opportunityService) {
     res.status(200).json(result);
   });
 
+  const deleteOpportunity = handle(async (req, res) => res.json(await opportunityService.deleteOpportunity(req.params.id, req.user)));
+
   return {
+    deleteOpportunity,
     getAll,
     getById,
     getMine,

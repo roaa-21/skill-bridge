@@ -1,5 +1,9 @@
-function createCompanyService(userRepository) {
-  function formatProfile(user) {
+class CompanyService {
+  constructor(userRepository) {
+    Object.assign(this, { userRepository });
+  }
+
+  formatProfile(user) {
     return {
       name: user.organization,
       description: user.description || "",
@@ -8,8 +12,8 @@ function createCompanyService(userRepository) {
     };
   }
 
-  async function getProfile(userId) {
-    const user = await userRepository.findById(userId);
+  async getProfile(userId) {
+    const user = await this.userRepository.findById(userId);
 
     if (!user) {
       throw Object.assign(new Error("Company not found"), {
@@ -17,11 +21,11 @@ function createCompanyService(userRepository) {
       });
     }
 
-    return formatProfile(user);
+    return this.formatProfile(user);
   }
 
-  async function updateProfile(userId, data) {
-    const user = await userRepository.updateById(userId, {
+  async updateProfile(userId, data) {
+    const user = await this.userRepository.updateById(userId, {
       organization: data.name,
       description: data.description,
       city: data.city,
@@ -34,10 +38,7 @@ function createCompanyService(userRepository) {
       });
     }
 
-    return formatProfile(user);
+    return this.formatProfile(user);
   }
-
-  return { getProfile, updateProfile };
 }
-
-module.exports = createCompanyService;
+module.exports = CompanyService;

@@ -1,10 +1,13 @@
-function createStudentService(userRepository, skillRepository) {
+class StudentService {
+  constructor(userRepository, skillRepository) {
+    Object.assign(this, { userRepository, skillRepository });
+  }
 
-    function error(message, status) {
+    error(message, status) {
         return Object.assign(new Error(message), { status });
     }
 
-    function formatProfile(user) {
+    formatProfile(user) {
         return {
             id: user.id,
             name: user.name,
@@ -16,18 +19,18 @@ function createStudentService(userRepository, skillRepository) {
         };
     }
 
-    async function getProfile(id) {
-        const user = await userRepository.findById(id);
+    async getProfile(id) {
+        const user = await this.userRepository.findById(id);
 
         if (!user) {
-            throw error("Student not found", 404);
+            throw this.error("Student not found", 404);
         }
 
-        return formatProfile(user);
+        return this.formatProfile(user);
     }
 
-    async function updateProfile(id, data) {
-        const user = await userRepository.updateById(id, {
+    async updateProfile(id, data) {
+        const user = await this.userRepository.updateById(id, {
             name: data.name,
             organization: data.university,
             major: data.major,
@@ -36,52 +39,42 @@ function createStudentService(userRepository, skillRepository) {
         });
 
         if (!user) {
-            throw error("Student not found", 404);
+            throw this.error("Student not found", 404);
         }
 
-        return formatProfile(user);
+        return this.formatProfile(user);
     }
 
-    async function getSkills(id) {
-        return skillRepository.getStudentSkills(id);
+    async getSkills(id) {
+        return this.skillRepository.getStudentSkills(id);
     }
 
-    async function addSkill(id, name) {
-        const skill = await skillRepository.addStudentSkill(id, name);
+    async addSkill(id, name) {
+        const skill = await this.skillRepository.addStudentSkill(id, name);
 
         if (!skill) {
-            throw error("Skill already exists", 409);
+            throw this.error("Skill already exists", 409);
         }
 
         return skill;
     }
 
-    async function removeSkill(id, skillId) {
+    async removeSkill(id, skillId) {
         if (!/^\d+$/.test(String(skillId)) ||
             !Number.isSafeInteger(Number(skillId)) ||
             Number(skillId) < 1) {
-            throw error("Invalid skill ID", 400);
+            throw this.error("Invalid skill ID", 400);
         }
 
-        const removed = await skillRepository.removeStudentSkill(id, skillId);
+        const removed = await this.skillRepository.removeStudentSkill(id, skillId);
 
         if (!removed) {
-            throw error("Skill not found", 404);
+            throw this.error("Skill not found", 404);
         }
     }
 
-    async function getAllSkills() {
-        return skillRepository.getAll();
+    async getAllSkills() {
+        return this.skillRepository.getAll();
     }
-
-    return {
-        getProfile,
-        updateProfile,
-        getSkills,
-        addSkill,
-        removeSkill,
-        getAllSkills
-    };
 }
-
-module.exports = createStudentService;
+module.exports = StudentService;

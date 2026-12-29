@@ -1,72 +1,42 @@
-const skills = new Map();
-const studentSkills = new Map();
+class SkillRepository {
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
 
-let nextId = 1;
+  async getAll() {
+    return await this.prisma.skill.findMany({ orderBy: { id: "asc" } });
+  }
 
-function getOrCreateSkill(name) {
-    const normalizedName = name.trim().toLowerCase();
+  async getStudentSkills(studentId) {
+    const links = await this.prisma.studentSkill.findMany({
+      where: { studentId },
+      orderBy: { id: "asc" },
+      select: { skill: true }
+    });
+    return links.map(link => link.skill);
+  }
 
-    for (const skill of skills.values()) {
-        if (skill.name.toLowerCase() === normalizedName) {
-            return skill;
-        }
-    }
+  async addStudentSkill(studentId, name) {
+    return await this.prisma.$transaction(async tx => {
+      // The unique citext column lets concurrent additions share one skill.
+      await tx.skill.createMany({ data: [{ name }], skipDuplicates: true });
+      const skill = await tx.skill.findUniqueOrThrow({ where: { name } });
+      const added = await tx.studentSkill.createMany({
+        data: [{ studentId, skillId: skill.id }],
+        skipDuplicates: true
+      });
+      return added.count === 1 ? skill : null;
+    });
+  }
 
-    const skill = {
-        id: nextId++,
-        name: name.trim()
-    };
+  async removeStudentSkill(studentId, skillId) {
+    if (Number(skillId) > 2147483647) return false;
 
-    skills.set(skill.id, skill);
-
-    return skill;
+    const result = await this.prisma.studentSkill.deleteMany({
+      where: { studentId, skillId: Number(skillId) }
+    });
+    return result.count === 1;
+  }
 }
 
-async function getAll() {
-    return [...skills.values()];
-}
-
-async function getStudentSkills(studentId) {
-    const ids = studentSkills.get(Number(studentId)) || new Set();
-
-    return [...ids].map(id => skills.get(id));
-}
-
-async function addStudentSkill(studentId, name) {
-    const skill = getOrCreateSkill(name);
-    const id = Number(studentId);
-
-    if (!studentSkills.has(id)) {
-        studentSkills.set(id, new Set());
-    }
-
-    const ids = studentSkills.get(id);
-
-    if (ids.has(skill.id)) {
-        return null;
-    }
-
-    ids.add(skill.id);
-
-    return skill;
-}
-
-async function removeStudentSkill(studentId, skillId) {
-    const ids = studentSkills.get(Number(studentId));
-
-    return ids ? ids.delete(Number(skillId)) : false;
-}
-
-// Temporary sample skills for development.
-[
-    "HTML", "CSS", "JavaScript",
-    "React", "Node.js", "Python", "SQL"
-].forEach(getOrCreateSkill);
-
-module.exports = {
-    getOrCreateSkill,
-    getAll,
-    getStudentSkills,
-    addStudentSkill,
-    removeStudentSkill
-};
+module.exports = SkillRepository;

@@ -1,23 +1,27 @@
-const notifications = [];
-let nextId = 1;
+class NotificationRepository {
+  constructor(model) {
+    this.model = model;
+  }
 
-async function create(userId, message) {
-  const notification = {
-    id: nextId++, userId: Number(userId), message,
-    read: false, createdAt: new Date().toISOString()
-  };
-  notifications.push(notification);
-  return notification;
+  toDto(row) {
+    return row && { id: String(row._id), userId: row.userId, message: row.message, read: row.read, createdAt: row.createdAt.toISOString() };
+  }
+  async create(userId, message) {
+    return this.toDto(await this.model.create({ userId, type: "application", message }));
+  }
+
+  async findByUserId(userId) {
+    return (await this.model.find({ userId }).sort({ createdAt: -1 }).lean()).map(row => this.toDto(row));
+  }
+
+  async markAsRead(id, userId) {
+    if (!/^[a-f0-9]{24}$/i.test(String(id))) return null;
+    return this.toDto(await this.model.findOneAndUpdate(
+      { _id: id, userId },
+      { $set: { read: true } },
+      { returnDocument: "after" }
+    ).lean());
+  }
 }
-async function findByUserId(userId) {
-  return notifications.filter(item => item.userId === Number(userId))
-    .sort((a, b) => b.id - a.id);
-}
-async function markAsRead(id, userId) {
-  const notification = notifications.find(item =>
-    item.id === Number(id) && item.userId === Number(userId));
-  if (!notification) return null;
-  notification.read = true;
-  return notification;
-}
-module.exports = { create, findByUserId, markAsRead };
+
+module.exports = NotificationRepository;

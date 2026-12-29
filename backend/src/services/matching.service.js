@@ -40,4 +40,7 @@ function calculateMatch(requiredSkills = [], studentSkills = []) {
   };
 }
 
-module.exports = { calculateMatch };
+class MatchingService {
+  calculateMatch(requiredSkills, studentSkills) { return calculateMatch(requiredSkills, studentSkills); }
+}
+module.exports = { MatchingService, calculateMatch };

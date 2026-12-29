@@ -1,43 +1,41 @@
-const { calculateMatch } = require("./matching.service");
+const { MatchingService } = require("./matching.service");
 const { canPublish, isAvailable } = require("../utils/opportunity-policy");
 
-function createOpportunityService(
-  opportunityRepository,
-  userRepository,
-  skillRepository,
-  applicationRepository,
-  requireApproval = false
-) {
-  function fail(message, status) {
+class OpportunityService {
+  constructor(opportunityRepository, userRepository, skillRepository, applicationRepository, requireApproval = false, matchingService = new MatchingService(), preferenceRepository = null) {
+    Object.assign(this, { opportunityRepository, userRepository, skillRepository, applicationRepository, requireApproval, matchingService, preferenceRepository });
+  }
+
+  fail(message, status) {
     throw Object.assign(new Error(message), { status });
   }
 
-  async function findOpportunity(id) {
+  async findOpportunity(id) {
     if (!/^[1-9]\d*$/.test(String(id)) ||
         !Number.isSafeInteger(Number(id))) {
-      fail("Invalid opportunity ID", 400);
+      this.fail("Invalid opportunity ID", 400);
     }
 
-    const opportunity = await opportunityRepository.findById(id);
+    const opportunity = await this.opportunityRepository.findById(id);
 
     if (!opportunity || opportunity.status === "deleted") {
-      fail("Opportunity not found", 404);
+      this.fail("Opportunity not found", 404);
     }
 
     return opportunity;
   }
 
-  function checkOwner(opportunity, user) {
+  checkOwner(opportunity, user) {
     if (
       user.role !== "admin" &&
       opportunity.companyId !== user.id
     ) {
-      fail("Access denied", 403);
+      this.fail("Access denied", 403);
     }
   }
 
-  async function formatSummary(opportunity) {
-    const company = await userRepository.findById(
+  async formatSummary(opportunity) {
+    const company = await this.userRepository.findById(
       opportunity.companyId
     );
 
@@ -54,73 +52,74 @@ function createOpportunityService(
     };
   }
 
-  async function formatDetail(opportunity, user) {
+  async formatDetail(opportunity, user) {
     const result = {
-      ...(await formatSummary(opportunity)),
+      ...(await this.formatSummary(opportunity)),
       description: opportunity.description,
       requirements: opportunity.requirements
     };
 
     if (user?.role === "student") {
-      const skills = await skillRepository.getStudentSkills(user.id);
+      const skills = await this.skillRepository.getStudentSkills(user.id);
 
-      result.match = calculateMatch(
+      result.match = this.matchingService.calculateMatch(
         opportunity.skills,
         skills.map(skill => skill.name)
       );
 
       result.hasApplied = Boolean(
-        await applicationRepository.findByStudentAndOpportunity(user.id, opportunity.id)
+        await this.applicationRepository.findByStudentAndOpportunity(user.id, opportunity.id)
       );
     }
 
     return result;
   }
 
-  function readText(value, fallback = "") {
+  readText(value, fallback = "") {
     if (value === undefined) return fallback;
 
     if (typeof value !== "string") {
-      fail("Invalid query parameter", 400);
+      this.fail("Invalid query parameter", 400);
     }
 
     return value.trim();
   }
 
-  function readNumber(value, fallback) {
+  readNumber(value, fallback) {
     if (value === undefined) return fallback;
 
     if (typeof value !== "string" ||
         !/^[1-9]\d*$/.test(value) ||
         !Number.isSafeInteger(Number(value))) {
-      fail("Invalid pagination parameter", 400);
+      this.fail("Invalid pagination parameter", 400);
     }
 
     return Number(value);
   }
 
-  function latestFirst(a, b) {
+  latestFirst(a, b) {
     return b.createdAt.localeCompare(a.createdAt) || b.id - a.id;
   }
 
-  async function getAll(query, user) {
-    const search = readText(query.search).toLowerCase();
-    const major = readText(query.major).toLowerCase();
-    const sort = readText(query.sort, "latest");
+  async getAll(query, user) {
+    const search = this.readText(query.search).toLowerCase();
+    const major = this.readText(query.major).toLowerCase();
+    const preferences = user && this.preferenceRepository && await this.preferenceRepository.findByUserId(user.id);
+    const sort = this.readText(query.sort, preferences?.defaultSort || "latest");
 
-    const page = readNumber(query.page, 1);
-    const limit = readNumber(query.limit, 9);
+    const page = this.readNumber(query.page, 1);
+    const limit = this.readNumber(query.limit, 9);
 
     if (limit > 100 || !["latest", "match"].includes(sort)) {
-      fail("Invalid search options", 400);
+      this.fail("Invalid search options", 400);
     }
 
-    let opportunities = await opportunityRepository.findAll();
+    let opportunities = await this.opportunityRepository.findAll();
 
     const available = [];
     for (const opportunity of opportunities) {
-      const owner = await userRepository.findById(opportunity.companyId);
-      if (isAvailable(opportunity, owner, requireApproval)) available.push(opportunity);
+      const owner = await this.userRepository.findById(opportunity.companyId);
+      if (isAvailable(opportunity, owner, this.requireApproval)) available.push(opportunity);
     }
     opportunities = available;
 
@@ -133,14 +132,14 @@ function createOpportunityService(
     const isStudent = user?.role === "student";
 
     const studentSkills = isStudent
-      ? (await skillRepository.getStudentSkills(user.id))
+      ? (await this.skillRepository.getStudentSkills(user.id))
           .map(skill => skill.name)
       : [];
 
     const results = [];
 
     for (const opportunity of opportunities) {
-      const item = await formatSummary(opportunity);
+      const item = await this.formatSummary(opportunity);
 
       const searchableText = [
         item.title,
@@ -153,7 +152,7 @@ function createOpportunityService(
       }
 
       if (isStudent) {
-        item.match = calculateMatch(
+        item.match = this.matchingService.calculateMatch(
           opportunity.skills,
           studentSkills
         ).percent;
@@ -168,10 +167,10 @@ function createOpportunityService(
 
     if (sort === "match" && isStudent) {
       results.sort(
-        (a, b) => b.item.match - a.item.match || latestFirst(a, b)
+        (a, b) => b.item.match - a.item.match || this.latestFirst(a, b)
       );
     } else {
-      results.sort(latestFirst);
+      results.sort(this.latestFirst.bind(this));
     }
 
     const total = results.length;
@@ -186,71 +185,67 @@ function createOpportunityService(
     };
   }
 
-  async function getById(id, user) {
-    const opportunity = await findOpportunity(id);
+  async getById(id, user) {
+    const opportunity = await this.findOpportunity(id);
 
-    const owner = await userRepository.findById(opportunity.companyId);
-    if (!canPublish(owner, requireApproval) && user?.id !== opportunity.companyId && user?.role !== "admin") {
-      fail("Opportunity not found", 404);
+    const owner = await this.userRepository.findById(opportunity.companyId);
+    if (!canPublish(owner, this.requireApproval) && user?.id !== opportunity.companyId && user?.role !== "admin") {
+      this.fail("Opportunity not found", 404);
     }
-    return formatDetail(opportunity, user);
+    return this.formatDetail(opportunity, user);
   }
 
-  async function getMine(userId) {
+  async getMine(userId) {
     const opportunities =
-      await opportunityRepository.findByCompanyId(userId);
+      await this.opportunityRepository.findByCompanyId(userId);
 
     return Promise.all(
-      opportunities.sort(latestFirst).map(formatSummary)
+      opportunities.sort(this.latestFirst.bind(this)).map(this.formatSummary.bind(this))
     );
   }
 
-  async function create(user, data) {
-    const owner = await userRepository.findById(user.id);
-    if (!canPublish(owner, requireApproval)) fail("Company is not allowed to publish", 403);
-    const opportunity = await opportunityRepository.create({
+  async create(user, data) {
+    const owner = await this.userRepository.findById(user.id);
+    if (!canPublish(owner, this.requireApproval)) this.fail("Company is not allowed to publish", 403);
+    const opportunity = await this.opportunityRepository.create({
       ...data,
       companyId: user.id
     });
 
-    return formatDetail(opportunity);
+    return this.formatDetail(opportunity);
   }
 
-  async function update(id, user, data) {
-    const opportunity = await findOpportunity(id);
+  async update(id, user, data) {
+    const opportunity = await this.findOpportunity(id);
 
-    checkOwner(opportunity, user);
+    this.checkOwner(opportunity, user);
 
     if (user.role !== "admin" &&
-        !canPublish(await userRepository.findById(user.id), requireApproval)) {
-      fail("Company is not allowed to publish", 403);
+        !canPublish(await this.userRepository.findById(user.id), this.requireApproval)) {
+      this.fail("Company is not allowed to publish", 403);
     }
-    const updated = await opportunityRepository.updateById(
+    const updated = await this.opportunityRepository.updateById(
       id,
       data
     );
 
-    return formatDetail(updated);
+    return this.formatDetail(updated);
   }
 
-  async function close(id, user) {
-    const opportunity = await findOpportunity(id);
-
-    checkOwner(opportunity, user);
-
-    const closed = await opportunityRepository.closeById(id);
-
-    return formatDetail(closed);
+  async deleteOpportunity(id, user) {
+    const opportunity = await this.findOpportunity(id);
+    this.checkOwner(opportunity, user);
+    if (!await this.opportunityRepository.deleteById(opportunity.id)) this.fail("Opportunity not found", 404);
+    return { message: "Opportunity deleted" };
   }
+  async close(id, user) {
+    const opportunity = await this.findOpportunity(id);
 
-  return {
-    getAll,
-    getById,
-    getMine,
-    create,
-    update,
-    close
-  };
+    this.checkOwner(opportunity, user);
+
+    const closed = await this.opportunityRepository.closeById(id);
+
+    return this.formatDetail(closed);
+  }
 }
-
-module.exports = createOpportunityService;
+module.exports = OpportunityService;

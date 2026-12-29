@@ -1,94 +1,42 @@
-# Skill Bridge — Backend (development)
+# Skill Bridge — backend integration candidate
 
-Express + Node.js API for the Skill Bridge training-opportunity platform.
-This update is based on commit `12fe3864c4a3bc92cc8fb222c3adf670252b9a28` from the team's feature/backend branch.
-All 30 routes in the supplied Skill Bridge API Contract are implemented and exercised in automated HTTP integration tests. The health route is additional.
+This is a reviewable integration of the backend at commit 1fb04af and the database branch archive at commit 32995646e8517d04f9f9d8819df6cef81d920c47. The Git branch histories have not yet been merged. Frontend files are not included or changed.
 
-**Development status only:** repositories store data in memory; the database teammate's PostgreSQL/MongoDB schema and connection details were not part of the supplied archive. Neither persistence nor production deployment is implemented. The API explicitly refuses to start under NODE_ENV=production until durable storage is integrated.
+## Safe review and test (Windows PowerShell)
 
-## Run locally (PowerShell)
-
-From the project root:
-
-```powershell
-cd backend
-npm.cmd ci
-npm.cmd test
-npm.cmd run dev
-```
-
-Keep your existing private `.env`; never commit or share it. For a new developer without one, copy `.env.example` to `.env` and generate a strong random JWT_SECRET locally. For example, run the following only to print a fresh random value in your private terminal, then copy it into your .env (do not screenshot it):
-
-```powershell
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-The API defaults to http://127.0.0.1:5000/api (also reachable via localhost on normal local IPv4 resolution).
-It allows React development origins localhost:5173 and 127.0.0.1:5173. `CORS_ORIGIN` can be set to one explicit origin for local integration.
-The development watcher restarts on file changes. **All records and tokens become invalid when the server restarts.** This is intentional for the temporary in-memory repositories.
-
-### Local administrator
-
-Public registration only allows student and company roles. To enable a local development administrator, privately add both variables to your existing `.env`, replacing placeholders and using a unique strong password of at least 12 characters and at most 72 UTF-8 bytes:
-
-```dotenv
-ADMIN_EMAIL=replace-with-your-own-admin-email
-ADMIN_PASSWORD=replace-with-your-own-strong-password
-```
-
-On restart, the server creates the optional administrator with a bcrypt hash. These are development-only settings; no default administrator credentials are shipped. Sign in via POST /auth/login using these details. Never register an admin publicly.
-After the database is connected, use a controlled database provisioning mechanism instead of relying on this in-memory startup seed.
-
-## API contract
-
-All paths below are under /api.
-
-| Area | Methods and routes | Count |
-|---|---|---:|
-| Authentication | POST /auth/register; POST /auth/login; GET /auth/me | 3 |
-| Opportunities | GET /opportunities; GET /opportunities/:id; GET /opportunities/mine; POST /opportunities; PUT /opportunities/:id; PATCH /opportunities/:id/close | 6 |
-| Applications | POST /applications; GET /applications/my; GET /applications; PATCH /applications/:id/status | 4 |
-| Student and skill profiles | GET /students/me; PUT /students/me; GET /students/me/skills; POST /students/me/skills; DELETE /students/me/skills/:skillId; GET /skills | 6 |
-| Company profile | GET /companies/me; PUT /companies/me | 2 |
-| Notifications | GET /notifications; PATCH /notifications/:id/read | 2 |
-| Dashboard | GET /dashboard/stats | 1 |
-| Administration | GET /admin/companies; PATCH /admin/companies/:id/status; GET /admin/users; PATCH /admin/users/:id/active; GET /admin/opportunities; DELETE /admin/opportunities/:id | 6 |
-| **Total** | | **30** |
+1. From the project root, confirm `git status --short` is empty. Create a separate integration branch. Extract the supplied ZIP into the project root. It overlays **backend only**, does not include `.env` or dependencies, and retains Reem's initial migration and seed.
+2. Keep the DB owner's private `backend/.env` on your machine. Never commit it. No seed or migration is run automatically.
+3. Use `cd backend`, `npm.cmd ci`, and `npm.cmd test`. The isolated tests do not connect to PostgreSQL or MongoDB, send real mail, or call a real map provider. Prisma client generation is a postinstall step (or explicitly `npx.cmd prisma generate`); this does not deploy a migration.
+4. **The database owner must review and apply the additive integration migration on a suitable database first.** Migration file: `prisma/migrations/20261229010000_application_metadata_soft_delete/migration.sql`. Do not deploy or seed the shared database without the owner's approval. Existing application dates/match values are left null rather than fabricated; new applications always store both.
+5. Only after the owner confirms schema compatibility, run `npm.cmd run dev` in backend and check `http://127.0.0.1:5000/api/health`. The server connects to both databases and verifies the new SQL fields/status at startup. No automatic administrator creation; use the account the database owner provisions.
+6. Confirm end-to-end behavior with permission on a test database, including real persistence across restart, both user roles, duplicate prevention, applying, bulk status updates, notification IDs, moderation, and the actual frontend. The full integration is not verified until these checks pass.
 
 ## Architecture
 
-- `src/routes`: router registration, route-level role checks and validation.
-- `src/middleware`: authentication (JWT), authorization, validation, centralized error handling.
-- `src/controllers`: HTTP request/response mapping and status codes.
-- `src/services`: business rules, profile operations, matching, application lifecycle, notifications, dashboard and administration.
-- `src/repositories`: asynchronous interfaces with temporary in-memory implementations; use these boundaries when PostgreSQL and MongoDB adapters are ready.
-- `src/app.js`: composition root, dependency injection and router mounting.
-- `src/server.js`: environment loading, optional development admin bootstrap, listener and port error handling.
-- `test/`: Node test runner, integration tests against a real local HTTP server and service tests.
+- Express routes, validation middleware (Zod), controllers, service classes with constructor injection, repositories, response DTOs.
+- Composition root: `src/app.js`; server wires real repositories using `src/repositories/index.js`. Memory repositories are for isolated tests only.
+- PostgreSQL through Prisma and pg: users, profiles, skills, opportunities, and applications, with match/date snapshot and soft-deletion status.
+- MongoDB through Mongoose: notifications, application events, user preferences, and request activity logs.
+- Security: JWT, bcrypt, role checks, ownership checks, unique constraints, validated input, safe logs, secrets in environment.
+- When persistent mode is used, company approval is required by default; explicitly set `REQUIRE_COMPANY_APPROVAL=false` only if the team chooses the earlier contract policy. Existing pending companies may need admin approval.
+- Requests log method, matched route template, status, and duration to stdout and MongoDB (no headers, request bodies, tokens, or raw query strings).
+- Map provider: Open-Meteo Geocoding (GeoNames) for the already-published opportunity city; returns candidate coordinates and OpenStreetMap links. Intended for non-commercial academic use. Attribution is returned in the response. See https://open-meteo.com/en/docs/geocoding-api. Frontend still needs a map/link UI.
+- Email provider: Resend. Optional `RESEND_API_KEY` and `EMAIL_FROM` using a verified sender. Without configuration, no real email is sent.
+- Notifications remain visible in the application; the `notificationsEnabled` preference suppresses email alerts when false. `defaultSort` changes opportunity sorting when no sort query is given; theme is stored for frontend consumption.
+- New database notification IDs are MongoDB ObjectId strings. The frontend must treat notification IDs as opaque values (not coerce to numbers).
 
-## Business-rule decisions to confirm with the team
+## API additions (prefix /api)
 
-1. Company status is initially pending. Rejected or inactive owners cannot publish or receive new applications. Pending companies may publish by default to preserve the original development workflow. Set `REQUIRE_COMPANY_APPROVAL=true` to require approval before publication; discuss this open contract question with the team.
-2. A student may apply once per available opportunity. The match percentage is captured at submission. Decisions are final after acceptance/rejection; repeating the same decision is idempotent, changing it returns 409. Closed or expired opportunities cannot receive new applications.
-3. A company sees only applications for its own opportunities; admins see all. Notifications can only be listed or marked read by their recipient.
-4. Dashboard matching means at least one required skill matched; recommendations return up to five highest-ranked opportunities not already applied to. Public opportunity lists exclude closed, expired, deleted and ineligible owners' opportunities.
-5. Admin opportunity deletion is a soft deletion, hiding it while preserving application history. Admin accounts cannot be deactivated using the public API.
-6. Admin user pagination uses {items, page, totalPages, total} (default limit 9); application dates follow YYYY-MM-DD. The admin-created opportunity uses that administrator as its owner because the contract does not specify a companyId in POST.
-7. Skill matching uses normalized exact skill names, deduplicates requirements and returns rounded percentage; no AI model is involved.
+| Method | Path | Access | Body / result |
+|---|---|---|---|
+| PATCH | /applications/bulk/status | owning company or admin | { "ids": [1,2], "status": "accepted" } or rejected; updated applicants array; validate ownership of every application before atomic SQL status batch |
+| GET | /preferences/me | authenticated | { theme, notificationsEnabled, defaultSort } |
+| PUT | /preferences/me | authenticated | { "theme": "dark", "notificationsEnabled": true, "defaultSort": "match" }; light/dark/system, boolean, latest/match |
+| DELETE | /opportunities/:id | owning company or admin | 200, soft deletes while preserving application history |
+| GET | /opportunities/:id/map | authenticated | { city, source, locations: [{name,country,latitude,longitude,mapUrl}] } |
+ 
+Original 30 HTTP endpoints are retained. Health is additional.
 
-## Optional first external service (email)
+## Verification and limitations
 
-The application service is connected to a Resend email adapter (provisional provider selection). With no credentials it is disabled and local notifications/events still work. To consent to real email sending, configure a valid `RESEND_API_KEY` and a verified `EMAIL_FROM` address in private .env. Once enabled, messages are submitted to Resend when a student applies or an administrator/company changes a decision. Provider failures are recorded without discarding the application. The test suite uses a mocked provider; no real messages were sent or delivery verified. For production, use a durable outbox/retry strategy, verify recipients, add anti-abuse controls, and review provider and team requirements.
-
-Resend documentation: https://resend.com/docs/api-reference/emails/send-email
-
-## Remaining integration work
-
-- Replace in-memory repositories with the team's PostgreSQL (Users, StudentProfiles, CompanyProfiles, Opportunities, Skills, StudentSkills, OpportunitySkills, Applications, Notifications, Categories) and MongoDB (ApplicationEvents, ActivityLogs, UserPreferences) adapters. Actual schemas and credentials must come from the database teammate. Ensure unique application/email constraints, transactions and durable audit events; do not connect this prototype to production.
-- Keep React UI files under the root src/ unchanged in this update. Frontend teammate must replace mock data/auth with the agreed API endpoints; verify field shapes, handling errors, matching and tokens.
-- Confirm, configure and test the external email service against a real verified sender and test recipient. Select the second external API with the team based on the contract's open question (skills/professional classification).
-- Add production operational controls after persistence, deployment and integration review. Retain the 30-endpoint automated suite and add database, browser, and integration tests. Confirm report claims using actual evidence; do not claim deployment or completed full-stack integration yet.
-
-## Test evidence
-
-See `docs/API-TEST-RESULTS.md`. Re-run the test suite with `npm.cmd test` on Windows.
+See docs/API-TEST-RESULTS.md. All 23 isolated tests passed using the existing installed Express stack; three database adapter tests use fake clients. The newly required Prisma/Mongoose dependency install could not complete with the offline cache in the assistant environment, so actual Prisma client generation, SQL migration application, persistent database integration, real external API access, and deployment remain unverified. For legacy applications, the new nullable snapshot/date fields remain null unless trustworthy historical values become available. SQL status writes are transactional; Mongo/email side effects are separate operations; a durable outbox or distributed retry mechanism is not implemented. The legacy SQL paginated search helper from the database branch is retained but not wired into the service; the API uses the existing service filtering to preserve company approval and matching behavior, and may need query optimization for large datasets.

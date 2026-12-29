@@ -1,15 +1,19 @@
 // Optional external email provider. No network requests are made without configuration.
-function createEmailService({ apiKey, from, fetchImpl = globalThis.fetch } = {}) {
-  async function send({ to, subject, text }) {
-    if (!apiKey || !from) return { status: "disabled" };
+class EmailService {
+  constructor({ apiKey, from, fetchImpl = globalThis.fetch } = {}) {
+    Object.assign(this, { apiKey, from, fetchImpl });
+  }
+
+  async send({ to, subject, text }) {
+    if (!this.apiKey || !this.from) return { status: "disabled" };
     try {
-      const response = await fetchImpl("https://api.resend.com/emails", {
+      const response = await this.fetchImpl("https://api.resend.com/emails", {
         method: "POST",
         headers: {
-          Authorization: "Bearer " + apiKey,
+          Authorization: "Bearer " + this.apiKey,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ from, to: [to], subject, text }),
+        body: JSON.stringify({ from: this.from, to: [to], subject, text }),
         signal: AbortSignal.timeout(5000)
       });
       // Never log a recipient, message, credential, or provider response body.
@@ -23,6 +27,5 @@ function createEmailService({ apiKey, from, fetchImpl = globalThis.fetch } = {})
       return { status: "failed" };
     }
   }
-  return { send };
 }
-module.exports = createEmailService;
+module.exports = EmailService;

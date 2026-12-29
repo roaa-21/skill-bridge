@@ -6,4 +6,9 @@ const createApplicationSchema = z.object({
 const updateApplicationStatusSchema = z.object({
   status: z.enum(["accepted", "rejected"])
 });
-module.exports = { createApplicationSchema, updateApplicationStatusSchema };
+const bulkStatusSchema = z.object({
+  ids: z.array(z.number().int().positive().max(2147483647)).min(1).max(50)
+    .refine(ids => new Set(ids).size === ids.length, "Duplicate IDs"),
+  status: z.enum(["accepted", "rejected"])
+});
+module.exports = { bulkStatusSchema, createApplicationSchema, updateApplicationStatusSchema };

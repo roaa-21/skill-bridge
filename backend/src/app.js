@@ -2,24 +2,16 @@ const express = require("express");
 const cors = require("cors");
 const { createHmac, randomBytes } = require("crypto");
 
-// Repositories
-const userRepository = require("./repositories/user.repository");
-const skillRepository = require("./repositories/skill.repository");
-const opportunityRepository = require("./repositories/opportunity.repository");
-const applicationRepository = require("./repositories/application.repository");
-const notificationRepository = require("./repositories/notification.repository");
-const eventRepository = require("./repositories/application-event.repository");
-
 // Services
-const createAuthService = require("./services/auth.service");
-const createStudentService = require("./services/student.service");
-const createCompanyService = require("./services/company.service");
-const createOpportunityService = require("./services/opportunity.service");
-const createApplicationService = require("./services/application.service");
-const createNotificationService = require("./services/notification.service");
-const createDashboardService = require("./services/dashboard.service");
-const createAdminService = require("./services/admin.service");
-const createEmailService = require("./services/email.service");
+const AuthService = require("./services/auth.service");
+const StudentService = require("./services/student.service");
+const CompanyService = require("./services/company.service");
+const OpportunityService = require("./services/opportunity.service");
+const ApplicationService = require("./services/application.service");
+const NotificationService = require("./services/notification.service");
+const DashboardService = require("./services/dashboard.service");
+const AdminService = require("./services/admin.service");
+const EmailService = require("./services/email.service");
 
 // Controllers
 const createAuthController = require("./controllers/auth.controller");
@@ -45,146 +37,164 @@ const createNotificationRoutes = require("./routes/notification.routes");
 const createDashboardRoutes = require("./routes/dashboard.routes");
 const createAdminRoutes = require("./routes/admin.routes");
 
-const app = express();
+const { MatchingService } = require("./services/matching.service");
+const PreferencesService = require("./services/preferences.service");
+const MapService = require("./services/map.service");
+const createExtraRoutes = require("./routes/extras.routes");
+const requestLogger = require("./middleware/logging.middleware");
 
-app.use(cors({
-  origin: process.env.CORS_ORIGIN || ["http://localhost:5173", "http://127.0.0.1:5173"]
-}));
+function createApp(repositories, { env = process.env, persistent = false, email, map } = {}) {
+  const { userRepository, skillRepository, opportunityRepository, applicationRepository,
+    notificationRepository, eventRepository, preferenceRepository, activityLogRepository } = repositories;
+  const app = express();
+  app.use(requestLogger(activityLogRepository, { silent: env.NODE_ENV === "test" }));
 
-app.use(express.json());
 
-// Health Check
-app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    message: "Skill Bridge API is running"
+  app.use(cors({
+    origin: env.CORS_ORIGIN || ["http://localhost:5173", "http://127.0.0.1:5173"]
+  }));
+
+  app.use(express.json());
+
+  // Health Check
+  app.get("/api/health", (req, res) => {
+    res.status(200).json({
+      message: "Skill Bridge API is running"
+    });
   });
-});
 
-// Environment Configuration
-if (process.env.NODE_ENV === "production") {
-  throw new Error("Persistent database is required");
-}
+  // Environment Configuration
+  if (env.NODE_ENV === "production" && !persistent) {
+    throw new Error("Persistent database is required");
+  }
 
-const secret = process.env.JWT_SECRET;
+  const secret = env.JWT_SECRET;
 
-if (!secret || secret.length < 32) {
-  throw new Error("Invalid JWT secret");
-}
+  if (!secret || secret.length < 32) {
+    throw new Error("Invalid JWT secret");
+  }
 
-const jwtSecret = createHmac("sha256", secret)
-  .update(randomBytes(32))
-  .digest("hex");
+  const jwtSecret = persistent ? secret : createHmac("sha256", secret)
+    .update(randomBytes(32))
+    .digest("hex");
 
-// Authentication
-const authService = createAuthService(
-  userRepository,
-  jwtSecret
-);
+  // Authentication
+  const authService = new AuthService(
+    userRepository,
+    jwtSecret
+  );
 
-const authController = createAuthController(authService);
+  const authController = createAuthController(authService);
 
-const authMiddleware = createAuthMiddleware(
-  userRepository,
-  jwtSecret
-);
+  const authMiddleware = createAuthMiddleware(
+    userRepository,
+    jwtSecret
+  );
 
-app.use(
-  "/api/auth",
-  createAuthRoutes(authController, authMiddleware)
-);
+  app.use(
+    "/api/auth",
+    createAuthRoutes(authController, authMiddleware)
+  );
 
-// Student
-const studentService = createStudentService(
-  userRepository,
-  skillRepository
-);
+  // Student
+  const studentService = new StudentService(
+    userRepository,
+    skillRepository
+  );
 
-const studentController = createStudentController(
-  studentService
-);
+  const studentController = createStudentController(
+    studentService
+  );
 
-app.use(
-  "/api",
-  createStudentRoutes(studentController, authMiddleware)
-);
+  app.use(
+    "/api",
+    createStudentRoutes(studentController, authMiddleware)
+  );
 
-// Company
-const companyService = createCompanyService(
-  userRepository
-);
+  // Company
+  const companyService = new CompanyService(
+    userRepository
+  );
 
-const companyController = createCompanyController(
-  companyService
-);
+  const companyController = createCompanyController(
+    companyService
+  );
 
-app.use(
-  "/api",
-  createCompanyRoutes(companyController, authMiddleware)
-);
+  app.use(
+    "/api",
+    createCompanyRoutes(companyController, authMiddleware)
+  );
 
-// Approval was an open contract decision; pending publishing is allowed by default.
-const requireApproval = process.env.REQUIRE_COMPANY_APPROVAL === "true";
+  // Require approval for persistent deployments unless explicitly configured otherwise.
+  const requireApproval = env.REQUIRE_COMPANY_APPROVAL === undefined ? persistent : env.REQUIRE_COMPANY_APPROVAL === "true";
+  const matchingService = new MatchingService();
 
-// Opportunities
-const opportunityService = createOpportunityService(
-  opportunityRepository,
-  userRepository,
-  skillRepository,
-  applicationRepository,
-  requireApproval
-);
+  // Opportunities
+  const opportunityService = new OpportunityService(
+    opportunityRepository,
+    userRepository,
+    skillRepository,
+    applicationRepository,
+    requireApproval, matchingService, preferenceRepository
+  );
 
-const opportunityController = createOpportunityController(
-  opportunityService
-);
+  const opportunityController = createOpportunityController(
+    opportunityService
+  );
 
-app.use(
-  "/api",
-  createOpportunityRoutes(
-    opportunityController,
-    authMiddleware
-  )
-);
+  app.use(
+    "/api",
+    createOpportunityRoutes(
+      opportunityController,
+      authMiddleware
+    )
+  );
 
-// Applications and notifications
-const emailService = createEmailService({
-  apiKey: process.env.RESEND_API_KEY,
-  from: process.env.EMAIL_FROM
-});
-
-const applicationService = createApplicationService({
-  applicationRepository, opportunityRepository, userRepository, skillRepository,
-  notificationRepository, eventRepository, emailService, requireApproval
-});
-app.use("/api", createApplicationRoutes(
-  createApplicationController(applicationService), authMiddleware
-));
-
-const notificationService = createNotificationService(notificationRepository);
-app.use("/api", createNotificationRoutes(
-  createNotificationController(notificationService), authMiddleware
-));
-
-// Dashboard
-const dashboardService = createDashboardService({
-  userRepository, opportunityRepository, applicationRepository, skillRepository, requireApproval
-});
-app.use("/api", createDashboardRoutes(
-  createDashboardController(dashboardService), authMiddleware
-));
-
-// Admin
-const adminService = createAdminService(userRepository, opportunityRepository);
-app.use("/api", createAdminRoutes(createAdminController(adminService), authMiddleware));
-
-// Not Found
-app.use((req, res) => {
-  res.status(404).json({
-    message: "Route not found"
+  // Applications and notifications
+  const emailService = email || new EmailService({
+    apiKey: env.RESEND_API_KEY,
+    from: env.EMAIL_FROM
   });
-});
 
-// Error Handling
-app.use(errorHandler);
+  const applicationService = new ApplicationService({
+    applicationRepository, opportunityRepository, userRepository, skillRepository,
+    notificationRepository, eventRepository, emailService, requireApproval, matchingService, preferenceRepository
+  });
+  app.use("/api", createApplicationRoutes(
+    createApplicationController(applicationService), authMiddleware
+  ));
 
-module.exports = app;
+  const notificationService = new NotificationService(notificationRepository);
+  app.use("/api", createNotificationRoutes(
+    createNotificationController(notificationService), authMiddleware
+  ));
+
+  // Dashboard
+  const dashboardService = new DashboardService({
+    userRepository, opportunityRepository, applicationRepository, skillRepository, requireApproval, matchingService
+  });
+  app.use("/api", createDashboardRoutes(
+    createDashboardController(dashboardService), authMiddleware
+  ));
+
+  // Admin
+  const adminService = new AdminService(userRepository, opportunityRepository);
+  app.use("/api", createAdminRoutes(createAdminController(adminService), authMiddleware));
+
+  // Three preferences and map lookup.
+  app.use("/api", createExtraRoutes(new PreferencesService(preferenceRepository),
+    map || new MapService(), opportunityService, authMiddleware));
+
+  // Not Found
+  app.use((req, res) => {
+    res.status(404).json({
+      message: "Route not found"
+    });
+  });
+
+  // Error Handling
+  app.use(errorHandler);
+
+  return app;
+}
+module.exports = createApp;

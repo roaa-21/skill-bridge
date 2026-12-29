@@ -1,17 +1,20 @@
 const { fail, positiveId } = require("../utils/http");
 
-function createNotificationService(repository) {
-  function publicNotification({ id, message, read, createdAt }) {
+class NotificationService {
+  constructor(repository) {
+    Object.assign(this, { repository });
+  }
+
+  publicNotification({ id, message, read, createdAt }) {
     return { id, message, read, createdAt };
   }
-  async function getAll(userId) {
-    return (await repository.findByUserId(userId)).map(publicNotification);
+  async getAll(userId) {
+    return (await this.repository.findByUserId(userId)).map(this.publicNotification.bind(this));
   }
-  async function markAsRead(id, userId) {
-    const item = await repository.markAsRead(positiveId(id, "notification ID"), userId);
+  async markAsRead(id, userId) {
+    const item = await this.repository.markAsRead((/^[a-f0-9]{24}$/i.test(String(id)) ? String(id) : positiveId(id, "notification ID")), userId);
     if (!item) fail("Notification not found", 404);
-    return publicNotification(item);
+    return this.publicNotification(item);
   }
-  return { getAll, markAsRead };
 }
-module.exports = createNotificationService;
+module.exports = NotificationService;

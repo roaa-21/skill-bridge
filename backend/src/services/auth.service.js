@@ -1,13 +1,15 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
-function createAuthService(userRepository, jwtSecret) {
-
+class AuthService {
+  constructor(userRepository, jwtSecret) {
     if (!jwtSecret || jwtSecret.length < 32) {
         throw new Error("Invalid JWT secret");
     }
+    Object.assign(this, { userRepository, jwtSecret });
+  }
 
-    function publicUser(user) {
+    publicUser(user) {
         return {
             id: user.id,
             name: user.name,
@@ -16,15 +18,15 @@ function createAuthService(userRepository, jwtSecret) {
         };
     }
 
-    function createToken(user) {
+    createToken(user) {
         return jwt.sign(
             { sub: String(user.id) },
-            jwtSecret,
+            this.jwtSecret,
             { algorithm: "HS256", expiresIn: "1h" }
         );
     }
 
-    async function register(data) {
+    async register(data) {
 
         if (!["student", "company"].includes(data.role)) {
             throw Object.assign(new Error("Invalid role"), {
@@ -34,7 +36,7 @@ function createAuthService(userRepository, jwtSecret) {
 
         const passwordHash = await bcrypt.hash(data.password, 12);
 
-        const user = await userRepository.create({
+        const user = await this.userRepository.create({
             name: data.name,
             email: data.email,
             role: data.role,
@@ -43,13 +45,13 @@ function createAuthService(userRepository, jwtSecret) {
         });
 
         return {
-            token: createToken(user),
-            user: publicUser(user)
+            token: this.createToken(user),
+            user: this.publicUser(user)
         };
     }
 
-    async function login(data) {
-        const user = await userRepository.findByEmail(data.email);
+    async login(data) {
+        const user = await this.userRepository.findByEmail(data.email);
 
         if (!user || !user.active ||
             !(await bcrypt.compare(data.password, user.passwordHash))) {
@@ -59,12 +61,9 @@ function createAuthService(userRepository, jwtSecret) {
         }
 
         return {
-            token: createToken(user),
-            user: publicUser(user)
+            token: this.createToken(user),
+            user: this.publicUser(user)
         };
     }
-
-    return { register, login };
 }
-
-module.exports = createAuthService;
+module.exports = AuthService;

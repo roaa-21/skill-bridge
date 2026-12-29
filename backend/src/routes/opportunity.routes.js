@@ -58,6 +58,8 @@ function createOpportunityRoutes(controller, authMiddleware) {
     controller.close
   );
 
+  router.delete("/opportunities/:id", authMiddleware.authenticate,
+    authMiddleware.authorize("company", "admin"), controller.deleteOpportunity);
   return router;
 }
 

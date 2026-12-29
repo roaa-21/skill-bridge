@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { calculateMatch } = require("../src/services/matching.service");
-const createEmailService = require("../src/services/email.service");
+const EmailService = require("../src/services/email.service");
 const bootstrapAdmin = require("../src/services/admin-bootstrap.service");
 const { canPublish, isAvailable } = require("../src/utils/opportunity-policy");
 
@@ -25,12 +25,12 @@ test("Optional company approval, rejection and disabled owner policy", () => {
 });
 
 test("Email adapter disabled by default and sends correct request only with configuration (mock)", async () => {
-  const disabled = createEmailService({ fetchImpl: () => { throw Error("Unexpected network"); } });
+  const disabled = new EmailService({ fetchImpl: () => { throw Error("Unexpected network"); } });
   const payload = { to: "recipient@example.test", subject: "Update", text: "Message" };
   assert.deepEqual(await disabled.send(payload), { status: "disabled" });
 
   let calls = 0;
-  const enabled = createEmailService({ apiKey: "fake-test-key", from: "sender@example.test",
+  const enabled = new EmailService({ apiKey: "fake-test-key", from: "sender@example.test",
     fetchImpl: async (url, options) => {
       calls++;
       assert.equal(url, "https://api.resend.com/emails");
@@ -44,7 +44,7 @@ test("Email adapter disabled by default and sends correct request only with conf
   assert.deepEqual(await enabled.send(payload), { status: "submitted" });
   assert.equal(calls, 1);
 
-  const failed = createEmailService({ apiKey: "fake", from: "sender@example.test",
+  const failed = new EmailService({ apiKey: "fake", from: "sender@example.test",
     fetchImpl: async () => ({ ok: false, status: 503 }) });
   assert.deepEqual(await failed.send(payload), { status: "failed" });
 });
@@ -56,7 +56,7 @@ test("Admin bootstrap cannot create a default or weak-password account", async (
 });
 
 test("Concurrent duplicate submissions and final status transition are guarded in repository", async () => {
-  const repo = require("../src/repositories/application.repository");
+  const repo = require("../src/repositories/memory/application.repository");
   const result = await Promise.allSettled([
     repo.create({ studentId: 100, opportunityId: 101, match: 80 }),
     repo.create({ studentId: 100, opportunityId: 101, match: 80 })
