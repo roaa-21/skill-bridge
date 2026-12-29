@@ -1,66 +1,93 @@
-const users = [];
-let nextId = 1;
+const profiles = { studentProfile: true, companyProfile: true };
 
-async function findByEmail(email) {
-    return users.find(
-        user => user.email === email.toLowerCase()
-    ) || null;
+// Keep the flat account shape used by the services.
+function toUser(row) {
+  if (!row) return null;
+
+  const { studentProfile, companyProfile, role, ...account } = row;
+  return {
+    ...account,
+    role: role.toLowerCase(),
+    organization: studentProfile?.university ?? companyProfile?.name,
+    major: studentProfile?.major,
+    bio: studentProfile?.bio,
+    portfolio: studentProfile?.portfolio,
+    description: companyProfile?.description,
+    city: companyProfile?.city,
+    website: companyProfile?.website
+  };
 }
 
-async function findById(id) {
-    return users.find(
-        user => user.id === Number(id)
-    ) || null;
-}
+class UserRepository {
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
 
-async function create(userData) {
-    const email = userData.email.toLowerCase();
+  async findByEmail(email) {
+    const user = await this.prisma.user.findUnique({
+      where: { email: email.toLowerCase() },
+      include: profiles
+    });
+    return toUser(user);
+  }
 
-    if (users.some(user => user.email === email)) {
-        const error = new Error("Email already exists");
-        error.code = "EMAIL_EXISTS";
-        throw error;
+  async findById(id) {
+    const userId = Number(id);
+    if (!Number.isInteger(userId) || userId < 1 || userId > 2147483647) return null;
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: profiles
+    });
+    return toUser(user);
+  }
+
+  async create({ name, email, role, passwordHash, organization }) {
+    const data = { name, email: email.toLowerCase(), role: role.toUpperCase(), passwordHash };
+
+    // Prisma commits a nested create as a single transaction.
+    if (data.role === "STUDENT") {
+      data.studentProfile = { create: { university: organization } };
+    } else if (data.role === "COMPANY") {
+      data.companyProfile = { create: { name: organization } };
     }
 
-    const user = {
-        ...userData,
-        email,
-        id: nextId++,
-        active: true
-    };
-
-    users.push(user);
-    return user;
-}
-
-async function updateById(id, data) {
-    const user = await findById(id);
-
-    if (!user) return null;
-
-    const fields = [
-        "name",
-        "organization",
-        "major",
-        "bio",
-        "portfolio",
-        "description",
-        "city",
-        "website"
-    ];
-
-    for (const field of fields) {
-        if (Object.hasOwn(data, field)) {
-            user[field] = data[field];
-        }
+    try {
+      const user = await this.prisma.user.create({ data, include: profiles });
+      return toUser(user);
+    } catch (error) {
+      if (error.code === "P2002") {
+        throw Object.assign(new Error("Email already exists"), { code: "EMAIL_EXISTS" });
+      }
+      throw error;
     }
+  }
 
-    return user;
+  async updateStudent(id, { name, university, major, bio, portfolio }) {
+    return await this.updateProfile(id, {
+      name,
+      studentProfile: { update: { university, major, bio, portfolio } }
+    });
+  }
+
+  async updateCompany(id, { name, description, city, website }) {
+    return await this.updateProfile(id, {
+      companyProfile: { update: { name, description, city, website } }
+    });
+  }
+
+  async updateProfile(id, data) {
+    try {
+      const user = await this.prisma.user.update({
+        where: { id }, data, include: profiles
+      });
+      return toUser(user);
+    } catch (error) {
+      // The services already return the appropriate 404 for a missing profile.
+      if (error.code === "P2025") return null;
+      throw error;
+    }
+  }
 }
 
-module.exports = {
-    findByEmail,
-    findById,
-    create,
-    updateById
-};
+module.exports = UserRepository;

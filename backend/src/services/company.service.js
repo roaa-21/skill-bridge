@@ -21,12 +21,7 @@ function createCompanyService(userRepository) {
   }
 
   async function updateProfile(userId, data) {
-    const user = await userRepository.updateById(userId, {
-      organization: data.name,
-      description: data.description,
-      city: data.city,
-      website: data.website
-    });
+    const user = await userRepository.updateCompany(userId, data);
 
     if (!user) {
       throw Object.assign(new Error("Company not found"), {

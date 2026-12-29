@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  COMPANY
+  ADMIN
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OpportunityStatus {
+  OPEN
+  CLOSED
+}
+
+enum ApplicationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+model User {
+  id             Int             @id @default(autoincrement())
+  name           String
+  email          String          @unique
+  passwordHash   String
+  role           Role
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  studentProfile StudentProfile?
+  companyProfile CompanyProfile?
+  opportunities  Opportunity[]
+}
+
+model StudentProfile {
+  userId       Int            @id
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  university   String
+  major        String         @default("")
+  bio          String         @default("")
+  portfolio    String         @default("")
+  skills       StudentSkill[]
+  applications Application[]
+}
+
+model CompanyProfile {
+  userId         Int            @id
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  description    String         @default("")
+  city           String         @default("")
+  website        String         @default("")
+  approvalStatus ApprovalStatus @default(PENDING)
+
+  @@index([approvalStatus])
+}
+
+model Skill {
+  id            Int                @id @default(autoincrement())
+  name          String             @unique @db.Citext
+  students      StudentSkill[]
+  opportunities OpportunitySkill[]
+}
+
+model StudentSkill {
+  id        Int            @id @default(autoincrement())
+  studentId Int
+  skillId   Int
+  student   StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Cascade)
+  skill     Skill          @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId, skillId])
+  @@index([skillId])
+}
+
+model Opportunity {
+  id           Int                @id @default(autoincrement())
+  companyId    Int
+  company      User               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  title        String
+  description  String
+  skills       OpportunitySkill[]
+  requirements String[]
+  duration     String
+  deadline     DateTime           @db.Date
+  major        String
+  city         String
+  status       OpportunityStatus  @default(OPEN)
+  createdAt    DateTime           @default(now())
+  applications Application[]
+
+  @@index([companyId, createdAt, id])
+  @@index([status, deadline])
+  @@index([createdAt, id])
+}
+
+model OpportunitySkill {
+  opportunityId Int
+  opportunity   Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  skillId       Int
+  skill         Skill       @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  // Preserve the submitted spelling and order, including repeated names.
+  label         String
+  position      Int
+
+  @@id([opportunityId, position])
+  @@index([skillId])
+}
+
+model Application {
+  id            Int               @id @default(autoincrement())
+  studentId     Int
+  opportunityId Int
+  student       StudentProfile    @relation(fields: [studentId], references: [userId], onDelete: Cascade)
+  opportunity   Opportunity       @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  status        ApplicationStatus @default(PENDING)
+
+  @@unique([studentId, opportunityId])
+  @@index([opportunityId, status])
+}

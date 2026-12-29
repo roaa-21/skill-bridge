@@ -27,13 +27,7 @@ function createStudentService(userRepository, skillRepository) {
     }
 
     async function updateProfile(id, data) {
-        const user = await userRepository.updateById(id, {
-            name: data.name,
-            organization: data.university,
-            major: data.major,
-            bio: data.bio,
-            portfolio: data.portfolio
-        });
+        const user = await userRepository.updateStudent(id, data);
 
         if (!user) {
             throw error("Student not found", 404);
@@ -43,7 +37,7 @@ function createStudentService(userRepository, skillRepository) {
     }
 
     async function getSkills(id) {
-        return skillRepository.getStudentSkills(id);
+        return await skillRepository.getStudentSkills(id);
     }
 
     async function addSkill(id, name) {
@@ -71,7 +65,7 @@ function createStudentService(userRepository, skillRepository) {
     }
 
     async function getAllSkills() {
-        return skillRepository.getAll();
+        return await skillRepository.getAll();
     }
 
     return {

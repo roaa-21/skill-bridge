@@ -5,7 +5,9 @@ const dateSchema = z.string()
   .refine(value => {
     const date = new Date(value);
 
+    // The year 0000 does not exist in PostgreSQL.
     return !Number.isNaN(date.getTime()) &&
+      !value.startsWith("0000") &&
       date.toISOString().slice(0, 10) === value;
   }, "Invalid date");
 

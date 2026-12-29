@@ -1,11 +1,17 @@
 const express = require("express");
 const cors = require("cors");
-const { createHmac, randomBytes } = require("crypto");
+const { prisma } = require("./database");
+const Notification = require("./models/notification.model");
+const ActivityLog = require("./models/activityLog.model");
+const UserPreference = require("./models/userPreference.model");
 
 // Repositories
-const userRepository = require("./repositories/user.repository");
-const skillRepository = require("./repositories/skill.repository");
-const opportunityRepository = require("./repositories/opportunity.repository");
+const UserRepository = require("./repositories/user.repository");
+const SkillRepository = require("./repositories/skill.repository");
+const OpportunityRepository = require("./repositories/opportunity.repository");
+const NotificationRepository = require("./repositories/notification.repository");
+const ActivityLogRepository = require("./repositories/activityLog.repository");
+const UserPreferenceRepository = require("./repositories/userPreference.repository");
 
 // Services
 const createAuthService = require("./services/auth.service");
@@ -35,7 +41,12 @@ app.use(cors({
   origin: "http://localhost:5173"
 }));
 
-app.use(express.json());
+// PostgreSQL text cannot hold NUL or half of an emoji (a cut string),
+// so clean both in incoming JSON.
+app.use(express.json({
+  reviver: (key, value) =>
+    typeof value === "string" ? value.replaceAll("\0", "").toWellFormed() : value
+}));
 
 // Health Check
 app.get("/api/health", (req, res) => {
@@ -44,20 +55,19 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Environment Configuration
-if (process.env.NODE_ENV === "production") {
-  throw new Error("Persistent database is required");
+const jwtSecret = process.env.JWT_SECRET;
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error("JWT_SECRET must be at least 32 characters");
 }
 
-const secret = process.env.JWT_SECRET;
+const userRepository = new UserRepository(prisma);
+const skillRepository = new SkillRepository(prisma);
+const opportunityRepository = new OpportunityRepository(prisma);
 
-if (!secret || secret.length < 32) {
-  throw new Error("Invalid JWT secret");
-}
-
-const jwtSecret = createHmac("sha256", secret)
-  .update(randomBytes(32))
-  .digest("hex");
+// Available to future handlers without adding any routes.
+app.locals.notifications = new NotificationRepository(Notification);
+app.locals.activityLogs = new ActivityLogRepository(ActivityLog);
+app.locals.userPreferences = new UserPreferenceRepository(UserPreference);
 
 // Authentication
 const authService = createAuthService(
@@ -109,7 +119,6 @@ app.use(
 // Opportunities
 const opportunityService = createOpportunityService(
   opportunityRepository,
-  userRepository,
   skillRepository
 );
 

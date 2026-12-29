@@ -1,10 +1,6 @@
 const { calculateMatch } = require("./matching.service");
 
-function createOpportunityService(
-  opportunityRepository,
-  userRepository,
-  skillRepository
-) {
+function createOpportunityService(opportunityRepository, skillRepository) {
   function fail(message, status) {
     throw Object.assign(new Error(message), { status });
   }
@@ -33,15 +29,11 @@ function createOpportunityService(
     }
   }
 
-  async function formatSummary(opportunity) {
-    const company = await userRepository.findById(
-      opportunity.companyId
-    );
-
+  function formatSummary(opportunity) {
     return {
       id: opportunity.id,
       title: opportunity.title,
-      company: company?.organization || company?.name || "",
+      company: opportunity.company,
       city: opportunity.city,
       skills: opportunity.skills,
       duration: opportunity.duration,
@@ -53,7 +45,7 @@ function createOpportunityService(
 
   async function formatDetail(opportunity, user) {
     const result = {
-      ...(await formatSummary(opportunity)),
+      ...formatSummary(opportunity),
       description: opportunity.description,
       requirements: opportunity.requirements
     };
@@ -95,13 +87,9 @@ function createOpportunityService(
     return Number(value);
   }
 
-  function latestFirst(a, b) {
-    return b.createdAt.localeCompare(a.createdAt) || b.id - a.id;
-  }
-
   async function getAll(query, user) {
-    const search = readText(query.search).toLowerCase();
-    const major = readText(query.major).toLowerCase();
+    const search = readText(query.search);
+    const major = readText(query.major);
     const sort = readText(query.sort, "latest");
 
     const page = readNumber(query.page, 1);
@@ -111,74 +99,19 @@ function createOpportunityService(
       fail("Invalid search options", 400);
     }
 
-    const today = new Date().toISOString().slice(0, 10);
-
-    let opportunities = await opportunityRepository.findAll();
-
-    opportunities = opportunities.filter(
-      opportunity =>
-        opportunity.status === "open" &&
-        opportunity.deadline >= today
-    );
-
-    if (major && major !== "all") {
-      opportunities = opportunities.filter(
-        opportunity => opportunity.major.toLowerCase() === major
-      );
-    }
-
-    const isStudent = user?.role === "student";
-
-    const studentSkills = isStudent
-      ? (await skillRepository.getStudentSkills(user.id))
-          .map(skill => skill.name)
-      : [];
-
-    const results = [];
-
-    for (const opportunity of opportunities) {
-      const item = await formatSummary(opportunity);
-
-      const searchableText = [
-        item.title,
-        item.company,
-        ...item.skills
-      ].join(" ").toLowerCase();
-
-      if (search && !searchableText.includes(search)) {
-        continue;
-      }
-
-      if (isStudent) {
-        item.match = calculateMatch(
-          opportunity.skills,
-          studentSkills
-        ).percent;
-      }
-
-      results.push({
-        item,
-        createdAt: opportunity.createdAt,
-        id: opportunity.id
-      });
-    }
-
-    if (sort === "match" && isStudent) {
-      results.sort(
-        (a, b) => b.item.match - a.item.match || latestFirst(a, b)
-      );
-    } else {
-      results.sort(latestFirst);
-    }
-
-    const total = results.length;
-    const totalPages = Math.ceil(total / limit);
-    const start = (page - 1) * limit;
+    const studentId = user?.role === "student" ? user.id : null;
+    const { items, total } = await opportunityRepository.findPage({
+      search, major, sort, page, limit, studentId
+    });
 
     return {
-      items: results.slice(start, start + limit).map(row => row.item),
+      items: items.map(item => {
+        const summary = formatSummary(item);
+        if (studentId) summary.match = item.match;
+        return summary;
+      }),
       page,
-      totalPages,
+      totalPages: Math.ceil(total / limit),
       total
     };
   }
@@ -186,16 +119,14 @@ function createOpportunityService(
   async function getById(id, user) {
     const opportunity = await findOpportunity(id);
 
-    return formatDetail(opportunity, user);
+    return await formatDetail(opportunity, user);
   }
 
   async function getMine(userId) {
     const opportunities =
       await opportunityRepository.findByCompanyId(userId);
 
-    return Promise.all(
-      opportunities.sort(latestFirst).map(formatSummary)
-    );
+    return opportunities.map(formatSummary);
   }
 
   async function create(user, data) {
@@ -204,7 +135,7 @@ function createOpportunityService(
       companyId: user.id
     });
 
-    return formatDetail(opportunity);
+    return await formatDetail(opportunity);
   }
 
   async function update(id, user, data) {
@@ -217,7 +148,7 @@ function createOpportunityService(
       data
     );
 
-    return formatDetail(updated);
+    return await formatDetail(updated);
   }
 
   async function close(id, user) {
@@ -227,7 +158,7 @@ function createOpportunityService(
 
     const closed = await opportunityRepository.closeById(id);
 
-    return formatDetail(closed);
+    return await formatDetail(closed);
   }
 
   return {
