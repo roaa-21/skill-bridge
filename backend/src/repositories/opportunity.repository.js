@@ -2,7 +2,7 @@ const opportunities = [];
 let nextId = 1;
 
 async function findAll() {
-  return [...opportunities];
+  return opportunities.filter(item => item.status !== "deleted");
 }
 
 async function findById(id) {
@@ -13,7 +13,7 @@ async function findById(id) {
 
 async function findByCompanyId(companyId) {
   return opportunities.filter(
-    opportunity => opportunity.companyId === Number(companyId)
+    opportunity => opportunity.companyId === Number(companyId) && opportunity.status !== "deleted"
   );
 }
 
@@ -70,16 +70,10 @@ async function closeById(id) {
 }
 
 async function deleteById(id) {
-  const index = opportunities.findIndex(
-    opportunity => opportunity.id === Number(id)
-  );
-
-  if (index === -1) {
-    return false;
-  }
-
-  opportunities.splice(index, 1);
-
+  // Soft deletion preserves the opportunity referenced by application history.
+  const opportunity = opportunities.find(item => item.id === Number(id));
+  if (!opportunity || opportunity.status === "deleted") return false;
+  opportunity.status = "deleted";
   return true;
 }
 

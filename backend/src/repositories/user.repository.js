@@ -26,7 +26,9 @@ async function create(userData) {
         ...userData,
         email,
         id: nextId++,
-        active: true
+        active: true,
+        createdAt: new Date().toISOString(),
+        ...(userData.role === "company" ? { status: "pending" } : {})
     };
 
     users.push(user);
@@ -58,9 +60,30 @@ async function updateById(id, data) {
     return user;
 }
 
+async function findAll() {
+    return [...users];
+}
+
+async function setCompanyStatus(id, status) {
+    const user = await findById(id);
+    if (!user || user.role !== "company") return null;
+    user.status = status;
+    return user;
+}
+
+async function setActive(id, active) {
+    const user = await findById(id);
+    if (!user) return null;
+    user.active = active;
+    return user;
+}
+
 module.exports = {
     findByEmail,
     findById,
     create,
-    updateById
+    updateById,
+    findAll,
+    setCompanyStatus,
+    setActive
 };

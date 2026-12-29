@@ -1,9 +1,12 @@
 const { calculateMatch } = require("./matching.service");
+const { canPublish, isAvailable } = require("../utils/opportunity-policy");
 
 function createOpportunityService(
   opportunityRepository,
   userRepository,
-  skillRepository
+  skillRepository,
+  applicationRepository,
+  requireApproval = false
 ) {
   function fail(message, status) {
     throw Object.assign(new Error(message), { status });
@@ -17,7 +20,7 @@ function createOpportunityService(
 
     const opportunity = await opportunityRepository.findById(id);
 
-    if (!opportunity) {
+    if (!opportunity || opportunity.status === "deleted") {
       fail("Opportunity not found", 404);
     }
 
@@ -66,8 +69,9 @@ function createOpportunityService(
         skills.map(skill => skill.name)
       );
 
-      // Will be connected to the Applications module.
-      result.hasApplied = false;
+      result.hasApplied = Boolean(
+        await applicationRepository.findByStudentAndOpportunity(user.id, opportunity.id)
+      );
     }
 
     return result;
@@ -111,15 +115,14 @@ function createOpportunityService(
       fail("Invalid search options", 400);
     }
 
-    const today = new Date().toISOString().slice(0, 10);
-
     let opportunities = await opportunityRepository.findAll();
 
-    opportunities = opportunities.filter(
-      opportunity =>
-        opportunity.status === "open" &&
-        opportunity.deadline >= today
-    );
+    const available = [];
+    for (const opportunity of opportunities) {
+      const owner = await userRepository.findById(opportunity.companyId);
+      if (isAvailable(opportunity, owner, requireApproval)) available.push(opportunity);
+    }
+    opportunities = available;
 
     if (major && major !== "all") {
       opportunities = opportunities.filter(
@@ -186,6 +189,10 @@ function createOpportunityService(
   async function getById(id, user) {
     const opportunity = await findOpportunity(id);
 
+    const owner = await userRepository.findById(opportunity.companyId);
+    if (!canPublish(owner, requireApproval) && user?.id !== opportunity.companyId && user?.role !== "admin") {
+      fail("Opportunity not found", 404);
+    }
     return formatDetail(opportunity, user);
   }
 
@@ -199,6 +206,8 @@ function createOpportunityService(
   }
 
   async function create(user, data) {
+    const owner = await userRepository.findById(user.id);
+    if (!canPublish(owner, requireApproval)) fail("Company is not allowed to publish", 403);
     const opportunity = await opportunityRepository.create({
       ...data,
       companyId: user.id
@@ -212,6 +221,10 @@ function createOpportunityService(
 
     checkOwner(opportunity, user);
 
+    if (user.role !== "admin" &&
+        !canPublish(await userRepository.findById(user.id), requireApproval)) {
+      fail("Company is not allowed to publish", 403);
+    }
     const updated = await opportunityRepository.updateById(
       id,
       data
