@@ -54,7 +54,12 @@ function createApp(repositories, { env = process.env, persistent = false, email,
     origin: env.CORS_ORIGIN || ["http://localhost:5173", "http://127.0.0.1:5173"]
   }));
 
-  app.use(express.json());
+  // PostgreSQL text cannot hold NUL or half of an emoji (a cut string),
+  // so clean both in incoming JSON.
+  app.use(express.json({
+    reviver: (key, value) =>
+      typeof value === "string" ? value.replaceAll("\0", "").toWellFormed() : value
+  }));
 
   // Health Check
   app.get("/api/health", (req, res) => {
