@@ -112,6 +112,55 @@ test("CORS_ORIGIN accepts several origins and refuses the others", async t => {
   assert.equal(await allowed("https://two.example.test"), "https://two.example.test");
   assert.equal(await allowed("https://other.example.test"), null);
 });
+test("Lists make the same number of repository calls for 2 rows and for 12", async t => {
+  const repos = memoryRepositories();
+  let calls = 0;
+  const counted = Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, new Proxy(repo, {
+    get: (target, key) => typeof target[key] === "function" && name !== "activityLogRepository"
+      ? (...args) => { calls++; return target[key](...args); } : target[key]
+  })]));
+  const app = createApp(counted, { env: { NODE_ENV: "test", JWT_SECRET: randomBytes(32).toString("hex"), REQUIRE_COMPANY_APPROVAL: "false" } });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = "http://127.0.0.1:" + server.address().port + "/api";
+  const password = "TestOnlyPassword123!";
+  await require("../src/services/admin-bootstrap.service")(repos.userRepository,
+    { ADMIN_EMAIL: "count-admin@example.test", ADMIN_PASSWORD: password });
+  const post = async (path, body) => (await fetch(base + path, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  const student = await post("/auth/register", { role: "student", name: "Count Student", email: "count-s@example.test", organization: "IUG", password });
+  const company = await post("/auth/register", { role: "company", name: "Count Owner", email: "count-c@example.test", organization: "Count Company", password });
+  const admin = await post("/auth/login", { email: "count-admin@example.test", password });
+  const add = async count => {
+    for (let i = 0; i < count; i++) {
+      const row = await repos.opportunityRepository.create({ title: "Counted", description: "Counted", skills: ["React"],
+        requirements: [], duration: "1 month", deadline: "2099-01-01", major: "CS", city: "Gaza", companyId: company.user.id });
+      await repos.applicationRepository.create({ studentId: student.user.id, opportunityId: row.id, match: 0 });
+    }
+  };
+  const requests = [
+    ["/opportunities?limit=100"], ["/opportunities?limit=100&sort=match", student], ["/opportunities/mine", company],
+    ["/dashboard/stats", student], ["/dashboard/stats", company], ["/dashboard/stats", admin],
+    ["/applications/my", student], ["/applications", company], ["/applications", admin],
+    ["/admin/opportunities", admin], ["/admin/users", admin]
+  ];
+  const measure = async () => {
+    const counts = [];
+    for (const [path, account] of requests) {
+      calls = 0;
+      const res = await fetch(base + path, { headers: account ? { Authorization: "Bearer " + account.token } : {} });
+      assert.equal(res.status, 200, path);
+      await res.json();
+      counts.push(path + " " + calls);
+    }
+    return counts;
+  };
+  await add(2);
+  const few = await measure();
+  await add(10);
+  assert.deepEqual(await measure(), few);
+});
 test("Map failure returns controlled 503 (mock)", async () => {
   const maps = new MapService({fetchImpl: async()=>({ok:false,status:503})});
   await assert.rejects(maps.locate("Gaza"),e=>e.status===503);

@@ -41,11 +41,10 @@ class AdminService {
   }
   async getOpportunities() {
     const items = await this.opportunityRepository.findAll();
-    return Promise.all(items.sort((a, b) => b.id - a.id).map(async item => {
-      const owner = await this.userRepository.findById(item.companyId);
-      return { id: item.id, title: item.title, company: owner?.organization || owner?.name || "",
-        city: item.city, skills: item.skills, duration: item.duration,
-        deadline: item.deadline, major: item.major, status: item.status };
+    return items.sort((a, b) => b.id - a.id).map(item => ({
+      id: item.id, title: item.title, company: item.company,
+      city: item.city, skills: item.skills, duration: item.duration,
+      deadline: item.deadline, major: item.major, status: item.status
     }));
   }
   async deleteOpportunity(id) {

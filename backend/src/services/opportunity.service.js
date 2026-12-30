@@ -1,5 +1,5 @@
 const { MatchingService } = require("./matching.service");
-const { canPublish, isAvailable } = require("../utils/opportunity-policy");
+const { canPublish } = require("../utils/opportunity-policy");
 
 class OpportunityService {
   constructor(opportunityRepository, userRepository, skillRepository, applicationRepository, requireApproval = false, matchingService = new MatchingService(), preferenceRepository = null) {
@@ -34,15 +34,11 @@ class OpportunityService {
     }
   }
 
-  async formatSummary(opportunity) {
-    const company = await this.userRepository.findById(
-      opportunity.companyId
-    );
-
+  formatSummary(opportunity) {
     return {
       id: opportunity.id,
       title: opportunity.title,
-      company: company?.organization || company?.name || "",
+      company: opportunity.company,
       city: opportunity.city,
       skills: opportunity.skills,
       duration: opportunity.duration,
@@ -54,22 +50,23 @@ class OpportunityService {
 
   async formatDetail(opportunity, user) {
     const result = {
-      ...(await this.formatSummary(opportunity)),
+      ...this.formatSummary(opportunity),
       description: opportunity.description,
       requirements: opportunity.requirements
     };
 
     if (user?.role === "student") {
-      const skills = await this.skillRepository.getStudentSkills(user.id);
+      const [skills, application] = await Promise.all([
+        this.skillRepository.getStudentSkills(user.id),
+        this.applicationRepository.findByStudentAndOpportunity(user.id, opportunity.id)
+      ]);
 
       result.match = this.matchingService.calculateMatch(
         opportunity.skills,
         skills.map(skill => skill.name)
       );
 
-      result.hasApplied = Boolean(
-        await this.applicationRepository.findByStudentAndOpportunity(user.id, opportunity.id)
-      );
+      result.hasApplied = Boolean(application);
     }
 
     return result;
@@ -102,9 +99,14 @@ class OpportunityService {
   }
 
   async getAll(query, user) {
-    const search = this.readText(query.search).toLowerCase();
-    const major = this.readText(query.major).toLowerCase();
-    const preferences = user && this.preferenceRepository && await this.preferenceRepository.findByUserId(user.id);
+    const search = this.readText(query.search);
+    const major = this.readText(query.major);
+    const isStudent = user?.role === "student";
+
+    const [preferences, skills] = await Promise.all([
+      user && this.preferenceRepository?.findByUserId(user.id),
+      isStudent ? this.skillRepository.getStudentSkills(user.id) : []
+    ]);
     const sort = this.readText(query.sort, preferences?.defaultSort || "latest");
 
     const page = this.readNumber(query.page, 1);
@@ -114,82 +116,35 @@ class OpportunityService {
       this.fail("Invalid search options", 400);
     }
 
-    let opportunities = await this.opportunityRepository.findAll();
+    // The match is calculated here, so sorting by it needs every row. Otherwise
+    // the database returns only the requested page.
+    const sortByMatch = sort === "match" && isStudent;
+    const result = await this.opportunityRepository.findPage({
+      search, major, page, limit: sortByMatch ? null : limit, requireApproval: this.requireApproval
+    });
+    const { total } = result;
+    let { items } = result;
 
-    const available = [];
-    for (const opportunity of opportunities) {
-      const owner = await this.userRepository.findById(opportunity.companyId);
-      if (isAvailable(opportunity, owner, this.requireApproval)) available.push(opportunity);
-    }
-    opportunities = available;
-
-    if (major && major !== "all") {
-      opportunities = opportunities.filter(
-        opportunity => opportunity.major.toLowerCase() === major
-      );
-    }
-
-    const isStudent = user?.role === "student";
-
-    const studentSkills = isStudent
-      ? (await this.skillRepository.getStudentSkills(user.id))
-          .map(skill => skill.name)
-      : [];
-
-    const results = [];
-
-    for (const opportunity of opportunities) {
-      const item = await this.formatSummary(opportunity);
-
-      const searchableText = [
-        item.title,
-        item.company,
-        ...item.skills
-      ].join(" ").toLowerCase();
-
-      if (search && !searchableText.includes(search)) {
-        continue;
-      }
-
-      if (isStudent) {
-        item.match = this.matchingService.calculateMatch(
-          opportunity.skills,
-          studentSkills
-        ).percent;
-      }
-
-      results.push({
-        item,
-        createdAt: opportunity.createdAt,
-        id: opportunity.id
-      });
+    if (isStudent) {
+      const studentSkills = skills.map(skill => skill.name);
+      items = items.map(item => ({
+        ...item, match: this.matchingService.calculateMatch(item.skills, studentSkills).percent
+      }));
     }
 
-    if (sort === "match" && isStudent) {
-      results.sort(
-        (a, b) => b.item.match - a.item.match || this.latestFirst(a, b)
-      );
-    } else {
-      results.sort(this.latestFirst.bind(this));
+    if (sortByMatch) {
+      // Rows arrive newest first and sort() is stable, so equal matches stay so.
+      const start = (page - 1) * limit;
+      items = items.sort((a, b) => b.match - a.match).slice(start, start + limit);
     }
 
-    const total = results.length;
-    const totalPages = Math.ceil(total / limit);
-    const start = (page - 1) * limit;
-
-    return {
-      items: results.slice(start, start + limit).map(row => row.item),
-      page,
-      totalPages,
-      total
-    };
+    return { items, page, totalPages: Math.ceil(total / limit), total };
   }
 
   async getById(id, user) {
     const opportunity = await this.findOpportunity(id);
 
-    const owner = await this.userRepository.findById(opportunity.companyId);
-    if (!canPublish(owner, this.requireApproval) && user?.id !== opportunity.companyId && user?.role !== "admin") {
+    if (!canPublish(opportunity.owner, this.requireApproval) && user?.id !== opportunity.companyId && user?.role !== "admin") {
       this.fail("Opportunity not found", 404);
     }
     return this.formatDetail(opportunity, user);
@@ -199,9 +154,7 @@ class OpportunityService {
     const opportunities =
       await this.opportunityRepository.findByCompanyId(userId);
 
-    return Promise.all(
-      opportunities.sort(this.latestFirst.bind(this)).map(this.formatSummary.bind(this))
-    );
+    return opportunities.sort(this.latestFirst).map(this.formatSummary);
   }
 
   async create(user, data) {

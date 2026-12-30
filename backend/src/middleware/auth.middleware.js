@@ -25,7 +25,7 @@ function createAuthMiddleware(userRepository, jwtSecret) {
         }
 
         try {
-            const user = await userRepository.findById(decoded.sub);
+            const user = await userRepository.findAccountById(decoded.sub);
 
             if (!user || !user.active) {
                 return res.status(401).json({

@@ -81,6 +81,7 @@ async function setActive(id, active) {
 module.exports = {
     findByEmail,
     findById,
+    findAccountById: findById,
     create,
     updateById,
     findAll,

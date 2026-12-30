@@ -7,15 +7,50 @@ const dto = row => row && ({
 });
 class ApplicationRepository {
   constructor(prisma) { this.prisma = prisma; }
-  async findAll() { return (await this.prisma.application.findMany()).map(dto); }
   async findById(id) {
     return validId(id) ? dto(await this.prisma.application.findUnique({ where: { id: Number(id) } })) : null;
   }
   async findByStudentId(studentId) {
     return (await this.prisma.application.findMany({ where: { studentId } })).map(dto);
   }
-  async findByOpportunityId(opportunityId) {
-    return (await this.prisma.application.findMany({ where: { opportunityId } })).map(dto);
+  // Applications with their student and opportunity, newest first, in one query
+  // (Prisma includes would need eight). An omitted filter is ignored.
+  async findDetails({ ids = null, studentId = null, opportunityId = null, companyId = null } = {}) {
+    const validIds = ids && ids.filter(validId);
+    return this.prisma.$queryRaw`
+      SELECT a.id, a."studentId", a."opportunityId", a.match, lower(a.status::text) AS status,
+             to_char(a."createdAt", 'YYYY-MM-DD') AS date,
+             json_build_object(
+               'id', su.id, 'name', su.name, 'email', su.email,
+               'university', sp.university, 'major', sp.major,
+               'skills', ARRAY(SELECT s.name::text FROM "StudentSkill" ss JOIN "Skill" s ON s.id = ss."skillId"
+                               WHERE ss."studentId" = a."studentId" ORDER BY ss.id)
+             ) AS student,
+             json_build_object(
+               'id', o.id, 'title', o.title, 'status', lower(o.status::text), 'companyId', o."companyId",
+               'company', COALESCE(NULLIF(cp.name, ''), cu.name)
+             ) AS opportunity
+      FROM "Application" a
+      JOIN "StudentProfile" sp ON sp."userId" = a."studentId"
+      JOIN "User" su ON su.id = a."studentId"
+      JOIN "Opportunity" o ON o.id = a."opportunityId"
+      JOIN "User" cu ON cu.id = o."companyId"
+      LEFT JOIN "CompanyProfile" cp ON cp."userId" = o."companyId"
+      WHERE (${validIds}::int[] IS NULL OR a.id = ANY(${validIds}::int[]))
+        AND (${studentId}::int IS NULL OR a."studentId" = ${studentId}::int)
+        AND (${opportunityId}::int IS NULL OR a."opportunityId" = ${opportunityId}::int)
+        AND (${companyId}::int IS NULL OR o."companyId" = ${companyId}::int)
+      ORDER BY a.id DESC
+    `;
+  }
+  async countByStatus({ companyId } = {}) {
+    const groups = await this.prisma.application.groupBy({
+      by: ["status"], _count: { _all: true },
+      where: companyId === undefined ? {} : { opportunity: { companyId } }
+    });
+    const counts = { pending: 0, accepted: 0, rejected: 0 };
+    for (const group of groups) counts[group.status.toLowerCase()] = group._count._all;
+    return counts;
   }
   async findByStudentAndOpportunity(studentId, opportunityId) {
     if (!validId(opportunityId)) return null;

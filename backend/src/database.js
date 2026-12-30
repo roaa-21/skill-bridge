@@ -3,9 +3,17 @@ const { PrismaClient } = require("@prisma/client");
 const { PrismaPg } = require("@prisma/adapter-pg");
 const mongoose = require("mongoose");
 
+// Opening a connection to the remote database takes 1 to 3 seconds, while a
+// query takes about 0.1. So open a few at startup and keep them, instead of
+// closing them after 10 idle seconds and opening new ones during requests.
+const POOL_SIZE = 5;
+
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL,
-  connectionTimeoutMillis: 10000
+  connectionTimeoutMillis: 10000,
+  min: POOL_SIZE,
+  max: POOL_SIZE,
+  keepAlive: true
 });
 const prisma = new PrismaClient({
   adapter,
@@ -38,6 +46,8 @@ async function connectDatabases() {
   } catch {
     throw new Error("PostgreSQL connection failed. Check DATABASE_URL and database access.");
   }
+  // Fill the pool. A failure here is harmless: the pool connects again when needed.
+  await Promise.allSettled(Array.from({ length: POOL_SIZE }, () => prisma.$queryRaw`SELECT 1`));
 
   try {
     await prisma.$queryRaw`SELECT "match", "createdAt" FROM "Application" LIMIT 0`;

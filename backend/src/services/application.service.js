@@ -59,54 +59,35 @@ class ApplicationService {
   }
 
   async getMy(userId) {
-    const applications = await this.applicationRepository.findByStudentId(userId);
-    return Promise.all(applications.sort((a, b) => b.id - a.id).map(async item => {
-      const opportunity = await this.opportunityRepository.findById(item.opportunityId);
-      const company = opportunity && await this.userRepository.findById(opportunity.companyId);
-      return {
-        id: item.id,
-        opportunity: {
-          id: item.opportunityId, title: opportunity?.title || "Removed opportunity",
-          company: company?.organization || company?.name || ""
-        },
-        date: item.date, status: item.status
-      };
+    const applications = await this.applicationRepository.findDetails({ studentId: userId });
+    return applications.map(({ id, opportunity, date, status }) => ({
+      id,
+      opportunity: { id: opportunity.id, title: opportunity.title, company: opportunity.company },
+      date, status
     }));
   }
 
-  async formatApplicant(application) {
-    const opportunity = await this.opportunityRepository.findById(application.opportunityId);
-    const student = await this.userRepository.findById(application.studentId);
-    const skills = await this.skillRepository.getStudentSkills(application.studentId);
+  formatApplicant({ id, student, opportunity, match, date, status }) {
     return {
-      id: application.id,
+      id,
       student: {
-        id: application.studentId, name: student?.name || "",
-        university: student?.organization || "", major: student?.major || "",
-        skills: skills.map(skill => skill.name)
+        id: student.id, name: student.name, university: student.university,
+        major: student.major, skills: student.skills
       },
-      opportunity: { id: application.opportunityId, title: opportunity?.title || "Removed opportunity" },
-      match: application.match, date: application.date, status: application.status
+      opportunity: { id: opportunity.id, title: opportunity.title },
+      match, date, status
     };
   }
 
   async getAll(query, user) {
-    let applications;
+    const filter = {};
     if (query.opportunityId !== undefined) {
-      const id = positiveId(query.opportunityId, "opportunityId");
-      const opportunity = await this.getOpportunity(id);
-      this.checkOwner(opportunity, user);
-      applications = await this.applicationRepository.findByOpportunityId(id);
-    } else {
-      applications = await this.applicationRepository.findAll();
+      filter.opportunityId = positiveId(query.opportunityId, "opportunityId");
+      this.checkOwner(await this.getOpportunity(filter.opportunityId), user);
+    } else if (user.role !== "admin") {
+      filter.companyId = user.id;
     }
-    const results = [];
-    for (const application of applications.sort((a, b) => b.id - a.id)) {
-      const opportunity = await this.opportunityRepository.findById(application.opportunityId);
-      if (user.role !== "admin" && opportunity?.companyId !== user.id) continue;
-      results.push(await this.formatApplicant(application));
-    }
-    return results;
+    return (await this.applicationRepository.findDetails(filter)).map(this.formatApplicant);
   }
 
   async updateStatus(id, user, status) {
@@ -114,26 +95,24 @@ class ApplicationService {
   }
 
   async bulkUpdateStatus(ids, user, status) {
-    const opportunities = new Map();
+    const applications = new Map((await this.applicationRepository.findDetails({ ids })).map(item => [item.id, item]));
     // Check every target before any mutation. The repository commits the batch atomically.
     for (const id of ids) {
-      const application = await this.applicationRepository.findById(id);
+      const application = applications.get(id);
       if (!application) fail("Application not found", 404);
-      const opportunity = await this.getOpportunity(application.opportunityId);
-      this.checkOwner(opportunity, user);
-      if (opportunity.status === "deleted") fail("Opportunity has been deleted", 409);
-      opportunities.set(id, opportunity);
+      this.checkOwner(application.opportunity, user);
+      if (application.opportunity.status === "deleted") fail("Opportunity has been deleted", 409);
     }
     const updates = await this.applicationRepository.updateStatuses(ids, status);
     for (const updated of updates) {
       if (!updated.changed) continue;
       const application = updated.application;
       await this.recordEvent(application, user.id, status);
-      const student = await this.userRepository.findById(application.studentId);
-      await this.notify(student, "Your application for " + opportunities.get(application.id).title + " was " + status + ".",
+      const { student, opportunity } = applications.get(application.id);
+      await this.notify(student, "Your application for " + opportunity.title + " was " + status + ".",
         "Skill Bridge application update", application, user.id);
     }
-    return Promise.all(updates.map(updated => this.formatApplicant(updated.application)));
+    return updates.map(({ application }) => this.formatApplicant({ ...applications.get(application.id), ...application }));
   }
 }
 module.exports = ApplicationService;

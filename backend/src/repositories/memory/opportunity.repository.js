@@ -1,20 +1,50 @@
+const users = require("./user.repository");
+const { isAvailable } = require("../../utils/opportunity-policy");
+
 const opportunities = [];
 let nextId = 1;
 
+const findRow = id => opportunities.find(item => item.id === Number(id)) || null;
+
+// Add the company name and owner, like the PostgreSQL repository.
+async function withOwner(opportunity) {
+  if (!opportunity) return null;
+  const owner = await users.findById(opportunity.companyId);
+  return {
+    ...opportunity,
+    company: owner?.organization || owner?.name || "",
+    owner: owner && { role: owner.role, active: owner.active, status: owner.status }
+  };
+}
+
 async function findAll() {
-  return opportunities.filter(item => item.status !== "deleted");
+  return Promise.all(opportunities.filter(item => item.status !== "deleted").map(withOwner));
 }
 
 async function findById(id) {
-  return opportunities.find(
-    opportunity => opportunity.id === Number(id)
-  ) || null;
+  return withOwner(findRow(id));
 }
 
 async function findByCompanyId(companyId) {
-  return opportunities.filter(
-    opportunity => opportunity.companyId === Number(companyId) && opportunity.status !== "deleted"
-  );
+  return (await findAll()).filter(item => item.companyId === Number(companyId));
+}
+
+async function findPage({ search = "", major = "", page = 1, limit = null, requireApproval = false }) {
+  const majorFilter = major.toLowerCase();
+  const rows = (await findAll()).filter(item =>
+    isAvailable(item, item.owner, requireApproval) &&
+    (!majorFilter || majorFilter === "all" || item.major.toLowerCase() === majorFilter) &&
+    [item.title, item.company, ...item.skills].join(" ").toLowerCase().includes(search.toLowerCase())
+  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+  const start = limit === null ? 0 : (page - 1) * limit;
+  return {
+    total: rows.length,
+    items: rows.slice(start, limit === null ? undefined : start + limit).map(item => ({
+      id: item.id, title: item.title, company: item.company, city: item.city,
+      skills: item.skills, duration: item.duration, deadline: item.deadline,
+      major: item.major, status: item.status
+    }))
+  };
 }
 
 async function create(data) {
@@ -27,11 +57,11 @@ async function create(data) {
 
   opportunities.push(opportunity);
 
-  return opportunity;
+  return withOwner(opportunity);
 }
 
 async function updateById(id, data) {
-  const opportunity = await findById(id);
+  const opportunity = findRow(id);
 
   if (!opportunity) {
     return null;
@@ -54,11 +84,11 @@ async function updateById(id, data) {
     }
   }
 
-  return opportunity;
+  return withOwner(opportunity);
 }
 
 async function closeById(id) {
-  const opportunity = await findById(id);
+  const opportunity = findRow(id);
 
   if (!opportunity) {
     return null;
@@ -66,7 +96,7 @@ async function closeById(id) {
 
   opportunity.status = "closed";
 
-  return opportunity;
+  return withOwner(opportunity);
 }
 
 async function deleteById(id) {
@@ -81,6 +111,7 @@ module.exports = {
   findAll,
   findById,
   findByCompanyId,
+  findPage,
   create,
   updateById,
   closeById,

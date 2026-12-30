@@ -1,5 +1,6 @@
 const includeDetails = {
-  company: { select: { name: true, companyProfile: { select: { name: true } } } },
+  company: { select: { name: true, role: true, active: true,
+    companyProfile: { select: { name: true, approvalStatus: true } } } },
   skills: { orderBy: { position: "asc" }, select: { label: true } }
 };
 
@@ -8,6 +9,12 @@ function toOpportunity(row) {
   return {
     ...row,
     company: row.company.companyProfile?.name || row.company.name || "",
+    // What canPublish() needs, so callers do not load the owner again.
+    owner: {
+      role: row.company.role.toLowerCase(),
+      active: row.company.active,
+      status: row.company.companyProfile?.approvalStatus.toLowerCase()
+    },
     skills: row.skills.map(skill => skill.label),
     deadline: row.deadline.toISOString().slice(0, 10),
     createdAt: row.createdAt.toISOString(),
@@ -67,49 +74,51 @@ class OpportunityRepository {
     return rows.map(toOpportunity);
   }
 
-  async findPage({ search, major, sort, page, limit, studentId }) {
+  // Published opportunities as list summaries, newest first. Everything is
+  // loaded in one query; a null limit returns all rows (for sorting by match).
+  async findPage({ search = "", major = "", page = 1, limit = null, requireApproval = false }) {
     // PostgreSQL text cannot contain NUL, so nothing can match it.
     if (search.includes("\0") || major.includes("\0")) return { items: [], total: 0 };
 
     const today = new Date().toISOString().slice(0, 10);
     const majorFilter = major.toLowerCase() === "all" ? "" : major;
-    const rankByMatch = sort === "match" && studentId !== null;
-    const offset = Math.min((page - 1) * limit, Number.MAX_SAFE_INTEGER);
+    const offset = limit === null ? 0 : Math.min((page - 1) * limit, Number.MAX_SAFE_INTEGER);
 
-    // Keep search literal across title, company and ordered skill labels.
+    // The owner conditions are canPublish() from utils/opportunity-policy.js.
+    // Search stays literal across title, company and ordered skill labels, and
     // PostgreSQL lower-cases both sides, so every letter compares the same way.
-    // Count distinct skills for matching, even if a posting repeats a label,
-    // and round exactly like Math.round in matching.service.js.
     const [result] = await this.prisma.$queryRaw`
       WITH listings AS (
-        SELECT o.id, o.title, o.city, o.duration, o.deadline, o.major,
-               o."createdAt", lower(o.status::text) AS status,
-               COALESCE(NULLIF(c.name, ''), u.name) AS company,
-               COALESCE(array_agg(os.label ORDER BY os.position)
-                 FILTER (WHERE os.label IS NOT NULL), ARRAY[]::text[]) AS skills,
-               COALESCE(floor(count(DISTINCT ss."skillId")::float8 /
-                 NULLIF(count(DISTINCT os."skillId"), 0) * 100 + 0.5), 0)::int AS match
+        SELECT o.id, o.title, COALESCE(NULLIF(c.name, ''), u.name) AS company, o.city,
+               ARRAY(SELECT os.label FROM "OpportunitySkill" os
+                     WHERE os."opportunityId" = o.id ORDER BY os.position) AS skills,
+               o.duration, o.deadline, o.major, lower(o.status::text) AS status,
+               o."createdAt"
         FROM "Opportunity" o
         JOIN "User" u ON u.id = o."companyId"
         LEFT JOIN "CompanyProfile" c ON c."userId" = u.id
-        LEFT JOIN "OpportunitySkill" os ON os."opportunityId" = o.id
-        LEFT JOIN "StudentSkill" ss ON ss."skillId" = os."skillId"
-          AND ss."studentId" = ${studentId}::int
         WHERE o.status = 'OPEN' AND o.deadline >= ${today}::date
-          AND (${majorFilter} = '' OR lower(o.major) = lower(${majorFilter}::text))
-        GROUP BY o.id, u.name, c.name
+          AND u.active
+          AND (u.role = 'ADMIN' OR (u.role = 'COMPANY'
+            AND c."approvalStatus" IS DISTINCT FROM 'REJECTED'
+            AND (NOT ${requireApproval}::boolean OR c."approvalStatus" = 'APPROVED')))
+          AND (${majorFilter}::text = '' OR lower(o.major) = lower(${majorFilter}::text))
       ), filtered AS (
         SELECT * FROM listings
         WHERE strpos(lower(concat_ws(' ', title, company, array_to_string(skills, ' '))),
                      lower(${search}::text)) > 0
       ), requested_page AS (
         SELECT * FROM filtered
-        ORDER BY CASE WHEN ${rankByMatch} THEN match END DESC, "createdAt" DESC, id DESC
-        LIMIT ${limit} OFFSET ${offset}
+        ORDER BY "createdAt" DESC, id DESC
+        LIMIT ${limit}::bigint OFFSET ${offset}::bigint
       )
-      SELECT count(*)::int AS total,
-             COALESCE((SELECT json_agg(p) FROM requested_page p), '[]'::json) AS items
-      FROM filtered
+      SELECT (SELECT count(*)::int FROM filtered) AS total,
+             COALESCE(json_agg(json_build_object(
+               'id', id, 'title', title, 'company', company, 'city', city,
+               'skills', skills, 'duration', duration, 'deadline', deadline,
+               'major', major, 'status', status
+             ) ORDER BY "createdAt" DESC, id DESC), '[]'::json) AS items
+      FROM requested_page
     `;
     return result;
   }

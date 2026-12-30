@@ -1,15 +1,45 @@
+const users = require("./user.repository");
+const skills = require("./skill.repository");
+const opportunities = require("./opportunity.repository");
+
 const applications = [];
 let nextId = 1;
 
-async function findAll() { return [...applications]; }
 async function findById(id) {
   return applications.find(item => item.id === Number(id)) || null;
 }
 async function findByStudentId(id) {
   return applications.filter(item => item.studentId === Number(id));
 }
-async function findByOpportunityId(id) {
-  return applications.filter(item => item.opportunityId === Number(id));
+async function findDetails({ ids, studentId, opportunityId, companyId } = {}) {
+  const rows = await Promise.all(applications.map(async application => {
+    const [student, studentSkills, opportunity] = await Promise.all([
+      users.findById(application.studentId), skills.getStudentSkills(application.studentId),
+      opportunities.findById(application.opportunityId)
+    ]);
+    return {
+      ...application,
+      student: {
+        id: application.studentId, name: student?.name || "", email: student?.email,
+        university: student?.organization || "", major: student?.major || "",
+        skills: studentSkills.map(skill => skill.name)
+      },
+      opportunity: {
+        id: application.opportunityId, title: opportunity?.title || "", status: opportunity?.status,
+        companyId: opportunity?.companyId, company: opportunity?.company || ""
+      }
+    };
+  }));
+  return rows.filter(row => (!ids || ids.includes(row.id)) &&
+    (studentId === undefined || row.studentId === studentId) &&
+    (opportunityId === undefined || row.opportunityId === opportunityId) &&
+    (companyId === undefined || row.opportunity.companyId === companyId)
+  ).sort((a, b) => b.id - a.id);
+}
+async function countByStatus(filter) {
+  const counts = { pending: 0, accepted: 0, rejected: 0 };
+  for (const row of await findDetails(filter)) counts[row.status]++;
+  return counts;
 }
 async function findByStudentAndOpportunity(studentId, opportunityId) {
   return applications.find(item => item.studentId === Number(studentId) &&
@@ -47,5 +77,5 @@ async function updateStatuses(ids, status) {
     return { application, changed };
   });
 }
-module.exports = { updateStatuses, findAll, findById, findByStudentId, findByOpportunityId,
+module.exports = { updateStatuses, findById, findByStudentId, findDetails, countByStatus,
   findByStudentAndOpportunity, create, updateStatus };

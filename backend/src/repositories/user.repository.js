@@ -44,6 +44,13 @@ class UserRepository {
     return toUser(user);
   }
 
+  // Without the profiles: one query, used to authenticate every request.
+  async findAccountById(id) {
+    const userId = Number(id);
+    if (!Number.isInteger(userId) || userId < 1 || userId > 2147483647) return null;
+    return toUser(await this.prisma.user.findUnique({ where: { id: userId } }));
+  }
+
   async create({ name, email, role, passwordHash, organization }) {
     const data = { name, email: email.toLowerCase(), role: role.toUpperCase(), passwordHash };
 
