@@ -85,8 +85,8 @@ h1,h2,h3{margin:0}
 .chip.removable button{border:0;background:transparent;color:var(--primary-d);font-size:16px;cursor:pointer;line-height:1}
 .list-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
 .list-row:first-child{border-top:0}
-.pill.s-pending{background:var(--warn-bg);color:var(--warn)}
-.pill.s-accepted{background:var(--ok-bg);color:var(--ok)}
+.pill.s-pending,.pill.s-closed{background:var(--warn-bg);color:var(--warn)}
+.pill.s-accepted,.pill.s-approved{background:var(--ok-bg);color:var(--ok)}
 .pill.s-rejected{background:#FDE4E4;color:#9B1C1C}
 .actions{display:flex;gap:8px}
 .b-ok,.b-no{border:0;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
@@ -102,3 +102,5 @@ h1,h2,h3{margin:0}
 .seg button.on{background:#fff;color:var(--primary-d);box-shadow:0 1px 3px rgba(27,23,48,.12)}
 .dash-main h1{font-size:30px;font-weight:800}
 .dash-main h2{font-size:19px}
+button:disabled{opacity:.6;cursor:default}
+.pager{margin-top:28px}

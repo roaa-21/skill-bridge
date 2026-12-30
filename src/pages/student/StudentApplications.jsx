@@ -1,19 +1,29 @@
+import { getMyApplications } from "../../api/applications.js";
+import PageState from "../../components/PageState.jsx";
 import StatusPill from "../../components/StatusPill.jsx";
-import { mockApplications } from "../../data/mockOpportunities.js";
+import useFetch from "../../hooks/useFetch.js";
 
 export default function StudentApplications() {
-  // TODO: GET /api/applications/my/
+  const { data, loading, error, reload } = useFetch(getMyApplications);
   return (
     <>
       <h1>My Applications</h1>
-      <div className="card">
-        {mockApplications.map((a) => (
-          <div className="list-row" key={a.id}>
-            <div><b>{a.title}</b><div className="muted">{a.company} · {a.date}</div></div>
-            <StatusPill status={a.status} />
-          </div>
-        ))}
-      </div>
+      <PageState loading={loading} error={error} onRetry={reload} />
+      {data && (
+        <div className="card">
+          {data.length === 0 && <div className="muted">You have not applied to any opportunity yet.</div>}
+          {data.map((a) => (
+            <div className="list-row" key={a.id}>
+              <div>
+                <b>{a.opportunity.title}</b>
+                {/* Old applications can have no date. */}
+                <div className="muted">{[a.opportunity.company, a.date].filter(Boolean).join(" · ")}</div>
+              </div>
+              <StatusPill status={a.status} />
+            </div>
+          ))}
+        </div>
+      )}
     </>
   );
 }

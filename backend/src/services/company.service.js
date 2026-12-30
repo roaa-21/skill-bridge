@@ -8,7 +8,8 @@ class CompanyService {
       name: user.organization,
       description: user.description || "",
       city: user.city || "",
-      website: user.website || ""
+      website: user.website || "",
+      status: user.status
     };
   }
 

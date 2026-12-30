@@ -97,10 +97,13 @@ test("All 30 Skill Bridge contract endpoints + validation and ownership", async 
     assert.equal((await request("GET", "/students/me/skills", 200, student.token)).length, 1);
     const companyProfile = await request("GET", "/companies/me", 200, company.token, undefined, "/companies/me");
     assert.equal(companyProfile.name, "Company One");
+    assert.equal(companyProfile.status, "pending");
     const updated = await request("PUT", "/companies/me", 200, company.token, {
-      name: "Updated Company", description: "Software company", city: "Gaza", website: "https://example.com"
+      name: "Updated Company", description: "Software company", city: "Gaza", website: "https://example.com",
+      status: "approved"
     }, "/companies/me");
     assert.equal(updated.name, "Updated Company");
+    assert.equal(updated.status, "pending", "a company cannot approve itself");
     await request("GET", "/companies/me", 403, student.token);
   });
   await t.test("Opportunity create, list, filters, detail matching, mine, update, ownership", async () => {
@@ -207,6 +210,7 @@ test("All 30 Skill Bridge contract endpoints + validation and ownership", async 
     await request("GET", "/opportunities/" + outsider.id, 404);
     await request("POST", "/opportunities", 403, company2.token, opportunityBody);
     await request("PATCH", "/admin/companies/" + company2.user.id + "/status", 200, admin.token, { status: "approved" });
+    assert.equal((await request("GET", "/companies/me", 200, company2.token)).status, "approved");
     await request("GET", "/opportunities/" + outsider.id, 200);
     const users = await request("GET", "/admin/users?role=student&page=1&limit=1", 200, admin.token, undefined, "/admin/users");
     assert.equal(users.total, 2);

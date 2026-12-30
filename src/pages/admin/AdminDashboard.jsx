@@ -1,44 +1,72 @@
 import { useState } from "react";
+import { getPendingCompanies, getStats, updateCompanyStatus } from "../../api/dashboard.js";
+import PageState from "../../components/PageState.jsx";
 import StatCard from "../../components/StatCard.jsx";
+import useFetch from "../../hooks/useFetch.js";
+import { errorMessage } from "../../utils/apiError.js";
 
-// TODO: replace with GET /api/dashboard/stats/ (use a chart library later)
-const BARS = [["Pending", 140, "mid"], ["Accepted", 90, "good"], ["Rejected", 50, "bad"]];
-const PENDING = ["Sample Company X", "Sample Company Y", "Sample Company Z"];
+const BARS = [["Pending", "pending", "mid"], ["Accepted", "accepted", "good"], ["Rejected", "rejected", "bad"]];
+const BAR_HEIGHT = 140; // pixels, for the largest bar
 
 export default function AdminDashboard() {
-  const [pending, setPending] = useState(PENDING);
-  const remove = (name) => setPending(pending.filter((p) => p !== name));
+  const stats = useFetch(getStats);
+  const pending = useFetch(getPendingCompanies);
+  const [busyId, setBusyId] = useState(null);
+  const [failure, setFailure] = useState("");
+
+  const decide = async (id, status) => {
+    setBusyId(id);
+    setFailure("");
+    try {
+      await updateCompanyStatus(id, status);
+      pending.setData((list) => list.filter((c) => c.id !== id));
+    } catch (err) {
+      setFailure(errorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const byStatus = stats.data?.applicationsByStatus;
+  const largest = byStatus ? Math.max(1, ...Object.values(byStatus)) : 1;
 
   return (
     <>
       <h1>Admin dashboard</h1>
-      <div className="grid-stats">
-        <StatCard label="Students" value="320" />
-        <StatCard label="Companies" value="45" />
-        <StatCard label="Opportunities" value="120" />
-        <StatCard label="Applications" value="860" />
-      </div>
+      <PageState loading={stats.loading} error={stats.error} onRetry={stats.reload} />
+      {stats.data && (
+        <div className="grid-stats">
+          <StatCard label="Students" value={stats.data.students} />
+          <StatCard label="Companies" value={stats.data.companies} />
+          <StatCard label="Opportunities" value={stats.data.opportunities} />
+          <StatCard label="Applications" value={stats.data.applications} />
+        </div>
+      )}
       <div className="grid-2">
-        <section className="card">
-          <h2>Applications by status</h2>
-          <div className="bars">
-            {BARS.map(([label, h, tone]) => (
-              <div className="bar-col" key={label}>
-                <div className={`bar-v ${tone}`} style={{ height: h }} />
-                <span>{label}</span>
-              </div>
-            ))}
-          </div>
-        </section>
+        {byStatus && (
+          <section className="card">
+            <h2>Applications by status</h2>
+            <div className="bars">
+              {BARS.map(([label, key, tone]) => (
+                <div className="bar-col" key={key}>
+                  <div className={`bar-v ${tone}`} style={{ height: (byStatus[key] / largest) * BAR_HEIGHT }} />
+                  <span>{label} ({byStatus[key]})</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         <section className="card">
           <h2>Companies awaiting approval</h2>
-          {pending.length === 0 && <div className="muted">No pending companies.</div>}
-          {pending.map((p) => (
-            <div className="list-row" key={p}>
-              <b>{p}</b>
+          <PageState loading={pending.loading} error={pending.error} onRetry={pending.reload} />
+          {failure && <div className="err" role="alert">{failure}</div>}
+          {pending.data?.length === 0 && <div className="muted">No pending companies.</div>}
+          {pending.data?.map((c) => (
+            <div className="list-row" key={c.id}>
+              <div><b>{c.name}</b><div className="muted">{c.email}</div></div>
               <div className="actions">
-                <button className="b-ok" onClick={() => remove(p)}>Approve</button>
-                <button className="b-no" onClick={() => remove(p)}>Reject</button>
+                <button className="b-ok" disabled={busyId !== null} onClick={() => decide(c.id, "approved")}>Approve</button>
+                <button className="b-no" disabled={busyId !== null} onClick={() => decide(c.id, "rejected")}>Reject</button>
               </div>
             </div>
           ))}

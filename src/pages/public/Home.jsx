@@ -22,7 +22,7 @@ export default function Home() {
         </div>
         <div className="card hero-card">
           <b>Frontend Developer Intern</b>
-          <div className="muted">Sample Company · 3 months</div>
+          <div className="muted">Example · 3 months</div>
           <SkillMatch value={80} />
           <div className="chips">
             {["HTML", "CSS", "JavaScript", "React"].map((s) => <span key={s} className="chip ok">{s}</span>)}
