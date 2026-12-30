@@ -242,11 +242,18 @@ test("All 30 Skill Bridge contract endpoints + validation and ownership", async 
       company.token, undefined, "/opportunities/:id/close");
     assert.equal(closed.status, "closed");
     await request("POST", "/applications", 409, student.token, { opportunityId: second.id });
-    const expired = await request("POST", "/opportunities", 201, company.token,
-      { ...opportunityBody, title: "Expired opportunity", deadline: "2000-01-01" });
+    const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const rejected = await request("POST", "/opportunities", 400, company.token, { ...opportunityBody, deadline: day(-1) });
+    assert.deepEqual(rejected.errors, { deadline: "The deadline cannot be in the past" });
+    await request("PUT", "/opportunities/" + second.id, 400, company.token, { ...opportunityBody, deadline: day(-1) });
+    // An opportunity gets old with time, so create it without the API.
+    const expired = await repos.opportunityRepository.create(
+      { ...opportunityBody, title: "Expired opportunity", deadline: "2000-01-01", companyId: company.user.id });
     await request("POST", "/applications", 409, student.token, { opportunityId: expired.id });
     const guest = await request("GET", "/opportunities", 200);
     assert.deepEqual(guest.items.map(item => item.id), [outsider.id]);
+    const oldClosed = await request("PATCH", "/opportunities/" + expired.id + "/close", 200, company.token);
+    assert.equal(oldClosed.status, "closed");
     await request("GET", "/not-a-route", 404);
   });
   assert.equal(successful.size, 30, [...successful].sort().join("\n"));

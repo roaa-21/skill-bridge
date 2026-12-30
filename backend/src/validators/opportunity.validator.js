@@ -9,7 +9,9 @@ const dateSchema = z.string()
     return !Number.isNaN(date.getTime()) &&
       !value.startsWith("0000") &&
       date.toISOString().slice(0, 10) === value;
-  }, "Invalid date");
+  }, "Invalid date")
+  // Same UTC day as opportunity-policy.js, so a new posting is never already expired.
+  .refine(value => value >= new Date().toISOString().slice(0, 10), "The deadline cannot be in the past");
 
 const opportunitySchema = z.object({
   title: z.string().trim().min(3).max(150),

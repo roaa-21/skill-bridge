@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { getNotifications, markNotificationRead } from "../../api/dashboard.js";
 import PageState from "../../components/PageState.jsx";
 import useFetch from "../../hooks/useFetch.js";
@@ -6,6 +7,7 @@ import { errorMessage } from "../../utils/apiError.js";
 
 export default function Notifications() {
   const { data, loading, error, reload, setData } = useFetch(getNotifications);
+  const { refreshUnread } = useOutletContext();
   const [busyId, setBusyId] = useState(null);
   const [failure, setFailure] = useState("");
 
@@ -15,6 +17,7 @@ export default function Notifications() {
     try {
       const updated = await markNotificationRead(id);
       setData((list) => list.map((n) => (n.id === id ? updated : n)));
+      refreshUnread();
     } catch (err) {
       setFailure(errorMessage(err));
     } finally {

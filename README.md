@@ -14,3 +14,23 @@ The React Compiler is not enabled on this template because of its impact on dev 
 ## Expanding the Oxlint configuration
 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+
+## Hosting on Render
+
+Set values in the Render dashboard, never in Git.
+
+**Backend** (Web Service, root directory `backend`)
+
+- Build command: `npm ci --include=dev` (it also generates the Prisma client; it does not run a migration)
+- Start command: `npm start`
+- Health check path: `/api/health`
+- Required variables: `HOST` (use `0.0.0.0`), `CORS_ORIGIN` (frontend addresses, separated by commas), `JWT_SECRET`, `DATABASE_URL`, `MONGODB_URI`
+- Set by Render: `PORT`
+- Optional variables: `REQUIRE_COMPANY_APPROVAL`, `RESEND_API_KEY`, `EMAIL_FROM`
+
+**Frontend** (Static Site, root of the repository)
+
+- Build command: `npm ci --include=dev && npm run build`
+- Publish directory: `dist`
+- Required variable: `VITE_API_URL` (backend address ending in `/api`; build again after changing it)
+- Rewrite rule: `/*` to `/index.html`, so that opening a page such as `/student` directly works

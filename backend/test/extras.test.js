@@ -100,6 +100,18 @@ test("Extra API endpoints: preferences, map, atomic bulk decisions, company dele
     assert.doesNotMatch(JSON.stringify(logs),/SECRET_TEST_QUERY|Bearer|TestOnlyPassword/);
   });
 });
+test("CORS_ORIGIN accepts several origins and refuses the others", async t => {
+  const app = createApp(memoryRepositories(), { env: { NODE_ENV: "test", JWT_SECRET: randomBytes(32).toString("hex"),
+    CORS_ORIGIN: "https://one.example.test/, https://two.example.test" } });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const allowed = async origin => (await fetch("http://127.0.0.1:" + server.address().port + "/api/health",
+    { headers: { Origin: origin } })).headers.get("access-control-allow-origin");
+  assert.equal(await allowed("https://one.example.test"), "https://one.example.test");
+  assert.equal(await allowed("https://two.example.test"), "https://two.example.test");
+  assert.equal(await allowed("https://other.example.test"), null);
+});
 test("Map failure returns controlled 503 (mock)", async () => {
   const maps = new MapService({fetchImpl: async()=>({ok:false,status:503})});
   await assert.rejects(maps.locate("Gaza"),e=>e.status===503);

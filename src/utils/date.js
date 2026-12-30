@@ -4,3 +4,8 @@ export function today() {
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+// An open opportunity whose last day has passed no longer accepts applications.
+export function opportunityStatus({ status, deadline }) {
+  return status === "open" && deadline < today() ? "expired" : status;
+}

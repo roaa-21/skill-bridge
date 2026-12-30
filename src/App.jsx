@@ -18,7 +18,12 @@ import MyOpportunities from "./pages/company/MyOpportunities.jsx";
 import AddOpportunity from "./pages/company/AddOpportunity.jsx";
 import EditOpportunity from "./pages/company/EditOpportunity.jsx";
 import Applicants from "./pages/company/Applicants.jsx";
+import CompanyProfile from "./pages/company/CompanyProfile.jsx";
+import Preferences from "./pages/shared/Preferences.jsx";
 import AdminDashboard from "./pages/admin/AdminDashboard.jsx";
+import AdminUsers from "./pages/admin/AdminUsers.jsx";
+import AdminOpportunities from "./pages/admin/AdminOpportunities.jsx";
+import AdminApplications from "./pages/admin/AdminApplications.jsx";
 
 export default function App() {
   return (
@@ -39,23 +44,30 @@ export default function App() {
           <Route path="/student/skills" element={<StudentSkills />} />
           <Route path="/student/applications" element={<StudentApplications />} />
           <Route path="/student/notifications" element={<Notifications />} />
+          <Route path="/student/preferences" element={<Preferences />} />
         </Route>
       </Route>
 
       <Route element={<ProtectedRoute roles={["company"]} />}>
         <Route element={<DashboardLayout role="company" />}>
           <Route path="/company" element={<CompanyDashboard />} />
+          <Route path="/company/profile" element={<CompanyProfile />} />
           <Route path="/company/opportunities" element={<MyOpportunities />} />
           <Route path="/company/opportunities/:id/edit" element={<EditOpportunity />} />
           <Route path="/company/add" element={<AddOpportunity />} />
           <Route path="/company/applicants" element={<Applicants />} />
           <Route path="/company/notifications" element={<Notifications />} />
+          <Route path="/company/preferences" element={<Preferences />} />
         </Route>
       </Route>
 
       <Route element={<ProtectedRoute roles={["admin"]} />}>
         <Route element={<DashboardLayout role="admin" />}>
           <Route path="/admin" element={<AdminDashboard />} />
+          <Route path="/admin/users" element={<AdminUsers />} />
+          <Route path="/admin/opportunities" element={<AdminOpportunities />} />
+          <Route path="/admin/applications" element={<AdminApplications />} />
+          <Route path="/admin/preferences" element={<Preferences />} />
         </Route>
       </Route>
 

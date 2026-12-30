@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { applyToOpportunity } from "../../api/applications.js";
 import { getOpportunity } from "../../api/opportunities.js";
+import OpportunityMap from "../../components/OpportunityMap.jsx";
 import PageState from "../../components/PageState.jsx";
 import SkillMatch from "../../components/SkillMatch.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -59,6 +60,13 @@ export default function OpportunityDetails() {
             <h3>Requirements</h3>
             {item.requirements.length === 0 && <p className="muted">No extra requirements.</p>}
             <ul>{item.requirements.map((r, i) => <li key={i} className="muted">{r}</li>)}</ul>
+          </div>
+          <div className="card">
+            <h3>Location</h3>
+            {/* The map service is for signed-in users only. */}
+            {user
+              ? <OpportunityMap key={item.id} opportunityId={item.id} city={item.city} />
+              : <div className="muted"><Link className="link" to="/login" state={{ from: `/opportunities/${id}` }}>Log in</Link> to see {item.city} on the map.</div>}
           </div>
         </div>
         <aside className="details-side">

@@ -50,9 +50,10 @@ function createApp(repositories, { env = process.env, persistent = false, email,
   app.use(requestLogger(activityLogRepository, { silent: env.NODE_ENV === "test" }));
 
 
-  app.use(cors({
-    origin: env.CORS_ORIGIN || ["http://localhost:5173", "http://127.0.0.1:5173"]
-  }));
+  // CORS_ORIGIN can hold several addresses separated by commas.
+  const allowedOrigins = (env.CORS_ORIGIN || "http://localhost:5173,http://127.0.0.1:5173")
+    .split(",").map(origin => origin.trim().replace(/\/+$/, "")).filter(Boolean);
+  app.use(cors({ origin: allowedOrigins }));
 
   // PostgreSQL text cannot hold NUL or half of an emoji (a cut string),
   // so clean both in incoming JSON.
